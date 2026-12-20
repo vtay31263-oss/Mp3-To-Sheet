@@ -217,7 +217,8 @@ if uploaded and st.button(t[7]):
                     tk.loadData(xml_str)
 
                     def fix_svg(raw_svg):
-                        return re.sub(r'<svg[^>]*>', '<svg xmlns="http://w3.org" width="1400" height="1980" viewBox="0 0 2100 2970">', raw_svg, count=1)
+    return re.sub(r'<svg[^>]*>', '<svg xmlns="http://w3.org" width="1400" height="1980" viewBox="0 0 2100 2970">', raw_svg, count=1)
+
 
                     svg_p1 = fix_svg(tk.renderToSVG(1))
                     png_bytes = cairosvg.svg2png(bytestring=svg_p1.encode("utf-8"))
