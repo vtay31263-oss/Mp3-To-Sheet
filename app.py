@@ -35,13 +35,22 @@ song_title = c1.text_input(t[13], placeholder="My Song")
 v_lang = c2.selectbox(t[3], keys, index=keys.index(lang), format_func=lambda k: LANGS[k][0])
 uploaded = st.file_uploader(t[4], type=("mp3", "wav"))
 
-KEY_SIGS = {"C / Am": ("none", (), ()), "G / Em (1♯: F♯)": ("sharp", (10,), (5,)), "D / Bm (2♯: F♯, C♯)": ("sharp", (10, 7), (5, 0)), "A / F♯m (3♯: F♯, C♯, G♯)": ("sharp", (10, 7, 11), (5, 0, 7)), "F / Dm (1♭: B♭)": ("flat", (6,), (10,)), "B♭ / Gm (2♭: B♭, E♭)": ("flat", (6, 9), (10, 3)), "E♭ / Cm (3♭: B♭, E♭, A♭)": ("flat", (6, 9, 5), (10, 3, 8))}
-
+KEY_SIGS = {
+    "C / Am": ("none", (), ()),
+    "G / Em (1♯: F♯)": ("sharp", (10,), (5,)),
+    "D / Bm (2♯: F♯, C♯)": ("sharp", (10, 7), (5, 0)),
+    "A / F♯m (3♯: F♯, C♯, G♯)": ("sharp", (10, 7, 11), (5, 0, 7)),
+    "F / Dm (1♭: B♭)": ("flat", (6,), (10,)),
+    "B♭ / Gm (2♭: B♭, E♭)": ("flat", (6, 9), (10, 3)),
+    "E♭ / Cm (3♭: B♭, E♭, A♭)": ("flat", (6, 9, 5), (10, 3, 8))
+}
 def detect_key(notes):
     pcs = tuple(m % 12 for m in notes)
     fs, cs, gs, bb, eb = pcs.count(6), pcs.count(1), pcs.count(8), pcs.count(10), pcs.count(3)
-    if bb > fs and bb >= 2: return "B♭ / Gm (2♭: B♭, E♭)" if eb >= 2 else "F / Dm (1♭: B♭)"
-    if fs >= 2: return ("A / F♯m (3♯: F♯, C♯, G♯)" if gs >= 2 else "D / Bm (2♯: F♯, C♯)") if cs >= 2 else "G / Em (1♯: F♯)"
+    if bb > fs and bb >= 2:
+        return "B♭ / Gm (2♭: B♭, E♭)" if eb >= 2 else "F / Dm (1♭: B♭)"
+    if fs >= 2:
+        return ("A / F♯m (3♯: F♯, C♯, G♯)" if gs >= 2 else "D / Bm (2♯: F♯, C♯)") if cs >= 2 else "G / Em (1♯: F♯)"
     return "C / Am"
 
 def note_info(m, flat):
@@ -72,7 +81,9 @@ def build_pages(notes, words, title, key_name):
             sl_start = p_idx * lpp
             p_lines = min(t_lines, sl_start + lpp) - sl_start
             fig, ax = plt.subplots(figsize=(11.69, 16.53), dpi=150)
-            ax.set_xlim(0, per_line + 3.2); ax.set_ylim(-lpp * 16 - 4, 12); ax.axis("off")
+            ax.set_xlim(0, per_line + 3.2)
+            ax.set_ylim(-lpp * 16 - 4, 12)
+            ax.axis("off")
             if p_idx == 0:
                 ax.text((per_line + 3.2) / 2, 8.5, title, fontsize=18, fontweight="bold", ha="center")
                 ax.text(per_line + 2.6, 5.2, f"Key: {key_name}", fontsize=10, style="italic", ha="right")
@@ -81,33 +92,45 @@ def build_pages(notes, words, title, key_name):
             for ll in range(p_lines):
                 l = sl_start + ll
                 by, ex = -ll * 16 - 2, per_line + 2.6
-                for s_line in range(2, 11, 2): ax.plot((0.5, ex), (by + s_line, by + s_line), color="black", lw=1)
+                for s_line in range(2, 11, 2):
+                    ax.plot((0.5, ex), (by + s_line, by + s_line), color="black", lw=1)
                 ax.plot((0.5, 0.5), (by + 2, by + 10), color="black", lw=1.3)
                 ax.plot((ex, ex), (by + 2, by + 10), color="black", lw=2.0 if l == t_lines - 1 else 1.2)
                 draw_clef(ax, 0.95, by)
-                for id_s, sp in enumerate(spos): ax.text(1.5 + id_s * 0.38, by + sp, "♯" if stype == "sharp" else "♭", fontsize=13, fontweight="bold", va="center", ha="center")
+                for id_s, sp in enumerate(spos):
+                    ax.text(1.5 + id_s * 0.38, by + sp, "♯" if stype == "sharp" else "♭", fontsize=13, fontweight="bold", va="center", ha="center")
                 if l == 0:
                     ax.text(1.75 + soff, by + 8, "4", fontsize=12, fontweight="bold", va="center", ha="center")
                     ax.text(1.75 + soff, by + 4, "4", fontsize=12, fontweight="bold", va="center", ha="center")
                 s_idx = l * per_line
                 for i, m in enumerate(notes[s_idx : s_idx + per_line]):
                     idx, x, dm = s_idx + i, 2.5 + soff + i * 0.91, (m + 12 if m < 58 else m)
-                    pos, acc, _ = note_info(dm, flat); _, _, r_lbl = note_info(m, flat); y = by + pos
+                    pos, acc, _ = note_info(dm, flat)
+                    _, _, r_lbl = note_info(m, flat)
+                    y = by + pos
                     if pos <= 0:
-                        for lg in range(0, pos - 1, -2): ax.plot((x - 0.3, x + 0.3), (by + lg, by + lg), color="black", lw=1)
+                        for lg in range(0, pos - 1, -2):
+                            ax.plot((x - 0.3, x + 0.3), (by + lg, by + lg), color="black", lw=1)
                     elif pos >= 12:
-                        for lg in range(12, pos + 1, 2): ax.plot((x - 0.3, x + 0.3), (by + lg, by + lg), color="black", lw=1)
-                    if acc and (dm % 12) not in spcs: ax.text(x - 0.36, y, acc, fontsize=11, va="center", ha="center")
+                        for lg in range(12, pos + 1, 2):
+                            ax.plot((x - 0.3, x + 0.3), (by + lg, by + lg), color="black", lw=1)
+                    if acc and (dm % 12) not in spcs:
+                        ax.text(x - 0.36, y, acc, fontsize=11, va="center", ha="center")
                     ax.scatter((x,), (y,), color="black", s=85, zorder=3)
                     sd = 1 if pos < 6 else -1
                     ax.plot((x + 0.13 * sd, x + 0.13 * sd), (y, y + 3.0 * sd), color="black", lw=1.2)
-                    if (i + 1) % 4 == 0 and (i + 1) < per_line: ax.plot((x + 0.45, x + 0.45), (by + 2, by + 10), color="black", lw=1)
+                    if (i + 1) % 4 == 0 and (i + 1) < per_line:
+                        ax.plot((x + 0.45, x + 0.45), (by + 2, by + 10), color="black", lw=1)
                     ax.text(x, by - 3.4, r_lbl, fontsize=8, fontweight="bold", ha="center")
-                    if idx < len(words) and words[idx]: ax.text(x, by - 5.6, words[idx], fontsize=8.5, color="#0055aa", ha="center")
+                    if idx < len(words) and words[idx]:
+                        ax.text(x, by - 5.6, words[idx], fontsize=8.5, color="#0055aa", ha="center")
             plt.tight_layout()
-            if p_idx == 0: plt.savefig(first_png, format="png", bbox_inches="tight", facecolor="white")
-            pdf.savefig(fig, bbox_inches="tight", facecolor="white"); plt.close(fig)
-    first_png.seek(0); pdf_buf.seek(0)
+            if p_idx == 0:
+                plt.savefig(first_png, format="png", bbox_inches="tight", facecolor="white")
+            pdf.savefig(fig, bbox_inches="tight", facecolor="white")
+            plt.close(fig)
+    first_png.seek(0)
+    pdf_buf.seek(0)
     return first_png, pdf_buf
 
 if uploaded and st.button(t[5]):
@@ -115,27 +138,32 @@ if uploaded and st.button(t[5]):
         with tempfile.TemporaryDirectory() as tmp:
             try:
                 p = os.path.join(tmp, uploaded.name)
-                with open(p, "wb") as f: f.write(uploaded.getbuffer())
+                with open(p, "wb") as f:
+                    f.write(uploaded.getbuffer())
                 n_chk = max(1, int(np.ceil(librosa.get_duration(path=p) / 30.0)))
                 all_notes, al_words, raw_lyr = list(), list(), list()
                 rec, prog = sr.Recognizer(), st.progress(0.0)
                 for ci in range(n_chk):
                     y, sr_r = librosa.load(p, sr=16000, offset=ci * 30.0, duration=30.0)
-                    if len(y) < 1600: continue
+                    if len(y) < 1600:
+                        continue
                     f0, vcd, _ = librosa.pyin(y, fmin=librosa.note_to_hz("C3"), fmax=librosa.note_to_hz("C6"), sr=sr_r)
                     mids = librosa.hz_to_midi(f0)
                     cn, cur, cnt = list(), None, 0
                     for i, v in enumerate(vcd):
                         m = int(round(mids[i])) if (v and not np.isnan(mids[i])) else None
-                        if m == cur: cnt += 1
+                        if m == cur:
+                            cnt += 1
                         else:
-                            if cur is not None and cnt >= 6: cn.append(cur)
+                            if cur is not None and cnt >= 6:
+                                cn.append(cur)
                             cur, cnt = m, 1
                     cw = list()
                     try:
-                        wp = os.path.join(tmp, f"c_{ci}.wav"); sf.write(wp, y, 16000)
+                        wp = os.path.join(tmp, f"c_{ci}.wav")
+                        sf.write(wp, y, 16000)
                         with sr.AudioFile(wp) as src:
-                                                        txt = rec.recognize_google(rec.record(src), language=LANGS[v_lang][1])
+                            txt = rec.recognize_google(rec.record(src), language=LANGS[v_lang][1])
                             cw = txt.split()
                             raw_lyr.append(txt)
                     except Exception:
@@ -165,4 +193,3 @@ if uploaded and st.button(t[5]):
 
 st.divider()
 st.link_button(t[15], DONATE_URL, use_container_width=True)
-
