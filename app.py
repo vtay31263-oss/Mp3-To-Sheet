@@ -32,7 +32,6 @@ KEY_OPTIONS = {
     "D": ("D Major / B Minor (2♯: F♯, C♯)", 2, 2),
     "F": ("F Major / D Minor (1♭: B♭)", 5, -1)
 }
-
 try:
     hdr = st.context.headers.get("Accept-Language", "en").split(",")[0].split("-")[0].lower()
     def_lang = hdr if hdr in LANGS else "en"
@@ -53,6 +52,7 @@ v_lang = r2c1.selectbox(t[4], keys, index=keys.index(lang), format_func=lambda k
 target_key = r2c2.selectbox(t[5], list(KEY_OPTIONS.keys()), format_func=lambda k: KEY_OPTIONS[k][0])
 
 uploaded = st.file_uploader(t[6], type=("mp3", "wav"))
+
 def detect_root_and_fifths(notes):
     pcs = tuple(m % 12 for m in notes)
     root_pc = max(set(pcs), key=pcs.count)
@@ -77,7 +77,6 @@ def midi_to_xml_pitch(m, fifths, min_m, max_m):
         steps = ("C", "C", "D", "D", "E", "F", "F", "G", "G", "A", "A", "B")
         alters = (0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0)
     return steps[pc], alters[pc], octave
-
 def build_musicxml(notes_dur, words, title, fifths, shift, inst_id):
     inst_name, min_m, max_m, inst_shift = INSTRUMENTS[inst_id]
     clean_inst = inst_name.split(" ", 1)[1]
@@ -130,7 +129,6 @@ def build_musicxml(notes_dur, words, title, fifths, shift, inst_id):
     return "\n".join(xml)
 
 def make_vcb_qr():
-    # Chuỗi chuẩn VietQR Napas 247 cho Vietcombank (BIN: 970436) - STK: 0481000870811
     payload = "00020101021138570010A00000072701270006970436011304810008708110208QRIBFTTA53037045802VN6304"
     crc = 0xFFFF
     for b in payload.encode("utf-8"):
@@ -138,8 +136,7 @@ def make_vcb_qr():
         for _ in range(8):
             crc = ((crc << 1) ^ 0x1021) if (crc & 0x8000) else (crc << 1)
             crc &= 0xFFFF
-    full_qr = f"{payload}{crc:04X}"
-    img = qrcode.make(full_qr, border=1)
+    img = qrcode.make(f"{payload}{crc:04X}", border=1)
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return buf.getvalue()
@@ -215,9 +212,7 @@ if uploaded and st.button(t[7]):
                     tk = verovio.toolkit()
                     tk.setOptions({"scale": 40, "pageWidth": 2100, "pageHeight": 2970, "adjustPageHeight": 1, "svgViewBox": 1})
                     tk.loadData(xml_str)
-
-                                    fix_svg = lambda s: re.sub(r'<svg[^>]*>', '<svg xmlns="' + 'http://' + 'www.w3.org/2000/svg" width="1400" height="1980" viewBox="0 0 2100 2970">', s, count=1)
-
+                    fix_svg = lambda s: re.sub(r'<svg[^>]*>', '<svg xmlns="' + 'http://' + 'www.w3.org/2000/svg" width="1400" height="1980" viewBox="0 0 2100 2970">', s, count=1)
 
                     svg_p1 = fix_svg(tk.renderToSVG(1))
                     png_bytes = cairosvg.svg2png(bytestring=svg_p1.encode("utf-8"))
@@ -242,6 +237,3 @@ with st.expander(t[17], expanded=False):
     c_qr, c_txt = st.columns([1, 2.5])
     c_qr.image(make_vcb_qr(), width=145)
     c_txt.markdown("**Vietcombank** (`BFTVVNVX`) • STK: `0481000870811` • Chủ TK: `NGUYEN DUC THO`")
-
-
-
