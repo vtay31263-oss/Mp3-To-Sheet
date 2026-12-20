@@ -157,15 +157,15 @@ if uploaded and st.button(t[7]):
                     cw = []
                     if inst_key != "drums":
                         try:
-                            wp = os.path.join(tmp, f"c_{ci}.wav")
-                            sf.write(wp, y, 16000)
-                            with sr.AudioFile(wp) as src:
-                                txt = rec.recognize_google(rec.record(src), language=LANGS[v_lang][1])
-                                cw = txt.split()
-                                raw_lyr.append(txt)
-                        except Exception:
-                            pass
-                    for ni in range(len(cn)):
+                                              svg_p1 = tk.renderToSVG(1)
+                    png_bytes = cairosvg.svg2png(bytestring=svg_p1.encode("utf-8"), output_width=1400)
+                    st.image(png_bytes, caption=t[12], use_container_width=True)
+
+                    # Xuất trọn vẹn tất cả các trang bản nhạc ra file PDF
+                    num_pages = tk.getPageCount()
+                    all_svgs = "".join([tk.renderToSVG(p_i) for p_i in range(1, num_pages + 1)])
+                    pdf_bytes = cairosvg.svg2pdf(bytestring=all_svgs.encode("utf-8"), output_width=1400)
+
                         al_words.append(cw[ni] if ni < len(cw) else "")
                     all_notes_dur.extend(cn)
                     del y, f0, vcd, mids
