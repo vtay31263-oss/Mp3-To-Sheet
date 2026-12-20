@@ -1,22 +1,36 @@
 import gc, io, os, tempfile
 import numpy as np
 import librosa, soundfile as sf
-import matplotlib.pyplot as plt
-from matplotlib.backends.backend_pdf import PdfPages
 import speech_recognition as sr
+import verovio
+import cairosvg
 import streamlit as st
 
-st.set_page_config(page_title="MP3 to Sheet Music & Lyrics", page_icon="🎵", layout="centered")
-DONATE_URL = "https://paypal.com"
+st.set_page_config(page_title="MP3 to Multi-Instrument Sheet Music", page_icon="🎼", layout="centered")
 
 LANGS = {
-    "en": ("English (Global)", "en-US", "🎵 MP3 to Sheet Music & Lyrics", "Vocal Language:", "Upload Audio (MP3/WAV)", "Generate Sheet Music", "Analyzing melody & lyrics...", "No clear melody detected.", "Done! Key: {key} ({n} notes).", "Full Lyrics (Editable):", "Preview (Page 1)", "⬇️ Download PNG", "📄 Download PDF (A4)", "Song Title:", "Transcribed Sheet Music", "☕ Buy me a coffee"),
-    "vi": ("Tiếng Việt (Việt Nam)", "vi-VN", "🎵 Chuyển MP3 sang Sheet Nhạc & Lời", "Ngôn ngữ giọng hát:", "Chọn file nhạc (MP3/WAV)", "Tạo Sheet Nhạc", "Đang phân tích giai điệu & chép lời...", "Không nhận diện được giai điệu rõ.", "Hoàn tất! Giọng: {key} ({n} nốt).", "Lời bài hát (Có thể sửa):", "Xem trước (Trang 1)", "⬇️ Tải Ảnh (PNG)", "📄 Tải PDF (Khổ A4)", "Tên bài hát:", "Bản Nhạc Ký Âm", "☕ Mời tác giả ly cà phê"),
-    "ja": ("日本語 (日本)", "ja-JP", "🎵 MP3 楽譜・歌詞作成", "ボーカル言語:", "音声ファイル (MP3/WAV)", "楽譜を生成", "解析中...", "メロディ未検出", "完了！調性: {key}（{n}音符）", "歌詞（編集可能）:", "プレビュー", "⬇️ PNG保存", "📄 PDF保存", "曲名:", "Transcribed Sheet Music", "☕ コーヒーをおごる"),
-    "ko": ("한국어 (대한민국)", "ko-KR", "🎵 MP3 악보 및 가사 변환", "보컬 언어:", "오디오 업로드 (MP3/WAV)", "악보 생성", "분석 중...", "멜로디 미감지", "완료! 조성: {key} ({n}음표)", "전체 가사 (수정 가능):", "미리보기", "⬇️ PNG 다운로드", "📄 PDF 다운로드", "곡 제목:", "Transcribed Sheet Music", "☕ 커피 후원하기"),
-    "zh": ("中文 (简体/繁體)", "zh-CN", "🎵 MP3 转五线谱与歌词", "人声语言:", "上传音频 (MP3/WAV)", "生成乐谱", "正在分析...", "未检测到旋律", "完成！调性: {key}（{n} 音符）", "完整歌词（可编辑）:", "预览", "⬇️ 下载 PNG", "📄 下载 PDF", "歌曲名称:", "Transcribed Sheet Music", "☕ 请作者喝杯咖啡"),
-    "es": ("Español", "es-ES", "🎵 MP3 a Partitura y Letra", "Idioma vocal:", "Subir audio (MP3/WAV)", "Generar Partitura", "Analizando...", "Sin melodía clara", "¡Listo! Tonalidad: {key} ({n} notas)", "Letra (Editable):", "Vista previa", "⬇️ Descargar PNG", "📄 Descargar PDF", "Título:", "Transcribed Sheet Music", "☕ Invítame un café"),
-    "fr": ("Français", "fr-FR", "🎵 MP3 en Partition et Paroles", "Langue vocale:", "Importer audio (MP3/WAV)", "Générer la Partition", "Analyse en cours...", "Aucune mélodie", "Terminé ! Tonalité : {key} ({n} notes)", "Paroles (Modifiables):", "Aperçu", "⬇️ Télécharger PNG", "📄 Télécharger PDF", "Titre:", "Transcribed Sheet Music", "☕ Offrez-moi un café")
+    "en": ("English (Global)", "en-US", "🎼 MP3 to Multi-Instrument Sheet Music", "Instrument:", "Vocal Language:", "Target Key:", "Upload Audio (MP3/WAV)", "Generate Sheet Music", "Transcribing score & lyrics...", "No clear melody/rhythm detected.", "Done! {inst} | Key: {key} ({n} notes).", "Lyrics (Editable):", "Sheet Music Preview (Page 1)", "⬇️ Download PNG", "📄 Download PDF", "Song Title:", "Transcribed Score", "☕ Support the Creator (Buy me a coffee)"),
+    "vi": ("Tiếng Việt (Việt Nam)", "vi-VN", "🎼 Chuyển MP3 sang Sheet Nhiều Nhạc Cụ", "Chọn Nhạc Cụ:", "Ngôn ngữ lời hát:", "Chọn Tông:", "Chọn file nhạc (MP3/WAV)", "Tạo Sheet Nhạc", "Đang phân tích bản nhạc & chép lời...", "Không nhận diện được giai điệu rõ.", "Hoàn tất! Nhạc cụ: {inst} | Tông: {key} ({n} nốt).", "Lời bài hát (Có thể sửa):", "Xem trước bản nhạc (Trang 1)", "⬇️ Tải Ảnh (PNG)", "📄 Tải PDF", "Tên bài hát:", "Bản Nhạc Ký Âm", "☕ Mời tác giả ly cà phê (VietQR / Chuyển khoản)"),
+    "ja": ("日本語 (日本)", "ja-JP", "🎼 MP3 マルチ楽器楽譜作成", "楽器選択:", "ボーカル言語:", "調性:", "音声ファイル (MP3/WAV)", "楽譜を生成", "解析中...", "メロディ未検出", "完了！{inst} | 調性: {key}（{n}音符）", "歌詞（編集可能）:", "プレビュー", "⬇️ PNG保存", "📄 PDF保存", "曲名:", "Transcribed Score", "☕ 作者を支援する（コーヒーをおごる）"),
+    "ko": ("한국어 (대한민국)", "ko-KR", "🎼 MP3 다중 악기 악보 변환", "악기 선택:", "보컬 언어:", "조성:", "오디오 업로드 (MP3/WAV)", "악보 생성", "분석 중...", "멜로디 미감지", "완료! {inst} | 조성: {key} ({n}음표)", "가사 (수정 가능):", "미리보기", "⬇️ PNG 다운로드", "📄 PDF 다운로드", "곡 제목:", "Transcribed Score", "☕ 제작자 후원하기 (커피 한 잔)"),
+    "zh": ("中文 (简体/繁體)", "zh-CN", "🎼 MP3 多乐器专业五线谱", "选择乐器:", "人声语言:", "选择调性:", "上传音频 (MP3/WAV)", "生成乐谱", "正在生成乐谱...", "未检测到旋律", "完成！{inst} | 调性: {key}（{n} 音符）", "歌词（可编辑）:", "预览", "⬇️ 下载 PNG", "📄 下载 PDF", "歌曲名称:", "Transcribed Score", "☕ 赞助作者（请喝杯咖啡）")
+}
+
+INSTRUMENTS = {
+    "violin": ("🎻 Violin (Vĩ cầm)", 55, 88, 0),
+    "flute": ("🪈 Flute / Dizi / Sáo Tiêu", 60, 91, 0),
+    "piano": ("🎹 Piano / Keyboard", 48, 88, 0),
+    "guitar": ("🎸 Guitar (Tab/Standard)", 52, 84, 0),
+    "sax": ("🎺 Saxophone / Trumpet (B♭)", 55, 86, 2),
+    "drums": ("🥁 Drums / Percussion (Trống)", 48, 84, 0)
+}
+
+KEY_OPTIONS = {
+    "auto": ("Original Key (Auto)", None, None),
+    "C": ("C Major / A Minor (No ♯/♭)", 0, 0),
+    "G": ("G Major / E Minor (1♯: F♯)", 7, 1),
+    "D": ("D Major / B Minor (2♯: F♯, C♯)", 2, 2),
+    "F": ("F Major / D Minor (1♭: B♭)", 5, -1)
 }
 
 try:
@@ -30,118 +44,100 @@ lang = st.selectbox("🌐 Language:", keys, index=keys.index(def_lang), format_f
 t = LANGS[lang]
 st.title(t[2])
 
-c1, c2 = st.columns(2)
-song_title = c1.text_input(t[13], placeholder="My Song")
-v_lang = c2.selectbox(t[3], keys, index=keys.index(lang), format_func=lambda k: LANGS[k][0])
-uploaded = st.file_uploader(t[4], type=("mp3", "wav"))
+r1c1, r1c2 = st.columns(2)
+song_title = r1c1.text_input(t[15], placeholder="My Song")
+inst_key = r1c2.selectbox(t[3], list(INSTRUMENTS.keys()), format_func=lambda k: INSTRUMENTS[k][0])
 
-KEY_SIGS = {
-    "C / Am": ("none", (), ()),
-    "G / Em (1♯: F♯)": ("sharp", (10,), (5,)),
-    "D / Bm (2♯: F♯, C♯)": ("sharp", (10, 7), (5, 0)),
-    "A / F♯m (3♯: F♯, C♯, G♯)": ("sharp", (10, 7, 11), (5, 0, 7)),
-    "F / Dm (1♭: B♭)": ("flat", (6,), (10,)),
-    "B♭ / Gm (2♭: B♭, E♭)": ("flat", (6, 9), (10, 3)),
-    "E♭ / Cm (3♭: B♭, E♭, A♭)": ("flat", (6, 9, 5), (10, 3, 8))
-}
-def detect_key(notes):
+r2c1, r2c2 = st.columns(2)
+v_lang = r2c1.selectbox(t[4], keys, index=keys.index(lang), format_func=lambda k: LANGS[k][0])
+target_key = r2c2.selectbox(t[5], list(KEY_OPTIONS.keys()), format_func=lambda k: KEY_OPTIONS[k][0])
+
+uploaded = st.file_uploader(t[6], type=("mp3", "wav"))
+
+def detect_root_and_fifths(notes):
     pcs = tuple(m % 12 for m in notes)
-    fs, cs, gs, bb, eb = pcs.count(6), pcs.count(1), pcs.count(8), pcs.count(10), pcs.count(3)
+    root_pc = max(set(pcs), key=pcs.count)
+    fs, cs, bb, eb = pcs.count(6), pcs.count(1), pcs.count(10), pcs.count(3)
     if bb > fs and bb >= 2:
-        return "B♭ / Gm (2♭: B♭, E♭)" if eb >= 2 else "F / Dm (1♭: B♭)"
+        return root_pc, (-2, "B♭ Major / G Minor") if eb >= 2 else (-1, "F Major / D Minor")
     if fs >= 2:
-        return ("A / F♯m (3♯: F♯, C♯, G♯)" if gs >= 2 else "D / Bm (2♯: F♯, C♯)") if cs >= 2 else "G / Em (1♯: F♯)"
-    return "C / Am"
+        return root_pc, (2, "D Major / B Minor") if cs >= 2 else (1, "G Major / E Minor")
+    return root_pc, (0, "C Major / A Minor")
 
-def note_info(m, flat):
-    octv, pc = (m // 12) - 1, m % 12
-    ns = ("C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B") if flat else ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
-    st_p = (0, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6) if flat else (0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6)
-    ac = ("", "♭", "", "♭", "", "", "♭", "", "♭", "", "♭", "") if flat else ("", "♯", "", "♯", "", "", "♯", "", "♯", "", "♯", "")
-    return (octv - 4) * 7 + st_p[pc], ac[pc], f"{ns[pc]}{octv}"
+def midi_to_xml_pitch(m, fifths, min_m, max_m):
+    while m < min_m:
+        m += 12
+    while m > max_m:
+        m -= 12
+    octave = (m // 12) - 1
+    pc = m % 12
+    if fifths < 0:
+        steps = ("C", "D", "D", "E", "E", "F", "G", "G", "A", "A", "B", "B")
+        alters = (0, -1, 0, -1, 0, 0, -1, 0, -1, 0, -1, 0)
+    else:
+        steps = ("C", "C", "D", "D", "E", "F", "F", "G", "G", "A", "A", "B")
+        alters = (0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0)
+    return steps[pc], alters[pc], octave
+def build_musicxml(notes_dur, words, title, fifths, shift, inst_id):
+    inst_name, min_m, max_m, inst_shift = INSTRUMENTS[inst_id]
+    clean_inst = inst_name.split(" ", 1)[1]
+    xml = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://musicxml.org">',
+        '<score-partwise version="3.1">',
+        f'<work><work-title>{title}</work-title></work>',
+        f'<part-list><score-part id="P1"><part-name>{clean_inst}</part-name></score-part></part-list>',
+        '<part id="P1">'
+    ]
+    measures, cur_m, cur_beats = [], [], 0
+    for idx, (m, units) in enumerate(notes_dur):
+        u = 4 if units >= 18 else (2 if units >= 10 else 1)
+        if cur_beats + u > 8 and cur_m:
+            measures.append(cur_m)
+            cur_m, cur_beats = [], 0
+        cur_m.append((m + shift + inst_shift, u, words[idx] if idx < len(words) else ""))
+        cur_beats += u
+    if cur_m:
+        measures.append(cur_m)
 
-def draw_clef(ax, x0, by):
-    th = np.linspace(-0.5 * np.pi, 2.5 * np.pi, 80)
-    r = 0.35 * (th + 0.5 * np.pi) / (3.0 * np.pi)
-    ax.plot(x0 + r * np.cos(th), by + 4.0 + r * 3.2 * np.sin(th), color="black", lw=1.5)
-    tt = np.linspace(0, np.pi, 30)
-    ax.plot(x0 + 0.12 * np.sin(tt), by + 9.5 + 2.2 * np.sin(tt), color="black", lw=1.4)
-    ax.plot((x0, x0 - 0.08), (by + 11.5, by - 1.8), color="black", lw=1.5)
-    ax.scatter((x0 - 0.22,), (by - 1.8,), color="black", s=28)
-
-def build_pages(notes, words, title, key_name):
-    per_line, lpp = 16, 7
-    t_lines = max(1, (len(notes) + per_line - 1) // per_line)
-    n_pages = max(1, (t_lines + lpp - 1) // lpp)
-    stype, spos, spcs = KEY_SIGS[key_name]
-    flat, soff = (stype == "flat"), len(spos) * 0.42
-    pdf_buf, first_png = io.BytesIO(), io.BytesIO()
-    with PdfPages(pdf_buf) as pdf:
-        for p_idx in range(n_pages):
-            sl_start = p_idx * lpp
-            p_lines = min(t_lines, sl_start + lpp) - sl_start
-            fig, ax = plt.subplots(figsize=(11.69, 16.53), dpi=150)
-            ax.set_xlim(0, per_line + 3.2)
-            ax.set_ylim(-lpp * 16 - 4, 12)
-            ax.axis("off")
-            if p_idx == 0:
-                ax.text((per_line + 3.2) / 2, 8.5, title, fontsize=18, fontweight="bold", ha="center")
-                ax.text(per_line + 2.6, 5.2, f"Key: {key_name}", fontsize=10, style="italic", ha="right")
+    for m_idx, m_notes in enumerate(measures):
+        xml.append(f'<measure number="{m_idx + 1}">')
+        if m_idx == 0:
+            if inst_id == "drums":
+                xml.append('<attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>percussion</sign><line>2</line></clef></attributes>')
+            elif inst_id == "guitar":
+                xml.append(f'<attributes><divisions>2</divisions><key><fifths>{fifths}</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change></clef></attributes>')
             else:
-                ax.text(per_line + 2.6, 8.5, f"{title} - Page {p_idx + 1}", fontsize=10, color="#555555", ha="right")
-            for ll in range(p_lines):
-                l = sl_start + ll
-                by, ex = -ll * 16 - 2, per_line + 2.6
-                for s_line in range(2, 11, 2):
-                    ax.plot((0.5, ex), (by + s_line, by + s_line), color="black", lw=1)
-                ax.plot((0.5, 0.5), (by + 2, by + 10), color="black", lw=1.3)
-                ax.plot((ex, ex), (by + 2, by + 10), color="black", lw=2.0 if l == t_lines - 1 else 1.2)
-                draw_clef(ax, 0.95, by)
-                for id_s, sp in enumerate(spos):
-                    ax.text(1.5 + id_s * 0.38, by + sp, "♯" if stype == "sharp" else "♭", fontsize=13, fontweight="bold", va="center", ha="center")
-                if l == 0:
-                    ax.text(1.75 + soff, by + 8, "4", fontsize=12, fontweight="bold", va="center", ha="center")
-                    ax.text(1.75 + soff, by + 4, "4", fontsize=12, fontweight="bold", va="center", ha="center")
-                s_idx = l * per_line
-                for i, m in enumerate(notes[s_idx : s_idx + per_line]):
-                    idx, x, dm = s_idx + i, 2.5 + soff + i * 0.91, (m + 12 if m < 58 else m)
-                    pos, acc, _ = note_info(dm, flat)
-                    _, _, r_lbl = note_info(m, flat)
-                    y = by + pos
-                    if pos <= 0:
-                        for lg in range(0, pos - 1, -2):
-                            ax.plot((x - 0.3, x + 0.3), (by + lg, by + lg), color="black", lw=1)
-                    elif pos >= 12:
-                        for lg in range(12, pos + 1, 2):
-                            ax.plot((x - 0.3, x + 0.3), (by + lg, by + lg), color="black", lw=1)
-                    if acc and (dm % 12) not in spcs:
-                        ax.text(x - 0.36, y, acc, fontsize=11, va="center", ha="center")
-                    ax.scatter((x,), (y,), color="black", s=85, zorder=3)
-                    sd = 1 if pos < 6 else -1
-                    ax.plot((x + 0.13 * sd, x + 0.13 * sd), (y, y + 3.0 * sd), color="black", lw=1.2)
-                    if (i + 1) % 4 == 0 and (i + 1) < per_line:
-                        ax.plot((x + 0.45, x + 0.45), (by + 2, by + 10), color="black", lw=1)
-                    ax.text(x, by - 3.4, r_lbl, fontsize=8, fontweight="bold", ha="center")
-                    if idx < len(words) and words[idx]:
-                        ax.text(x, by - 5.6, words[idx], fontsize=8.5, color="#0055aa", ha="center")
-            plt.tight_layout()
-            if p_idx == 0:
-                plt.savefig(first_png, format="png", bbox_inches="tight", facecolor="white")
-            pdf.savefig(fig, bbox_inches="tight", facecolor="white")
-            plt.close(fig)
-    first_png.seek(0)
-    pdf_buf.seek(0)
-    return first_png, pdf_buf
+                xml.append(f'<attributes><divisions>2</divisions><key><fifths>{fifths}</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>')
+        for n_i, (m, u, word) in enumerate(m_notes):
+            ntype = {1: "eighth", 2: "quarter", 4: "half"}[u]
+            xml.append('<note>')
+            if inst_id == "drums":
+                d_step, d_oct = ("F", 4) if m < 62 else ("C", 5)
+                xml.append(f'<unpitched><display-step>{d_step}</display-step><display-octave>{d_oct}</display-octave></unpitched>')
+            else:
+                step, alter, octv = midi_to_xml_pitch(m, fifths, min_m, max_m)
+                xml.append(f'<pitch><step>{step}</step><alter>{alter}</alter><octave>{octv}</octave></pitch>')
+            xml.append(f'<duration>{u}</duration><type>{ntype}</type>')
+            if inst_id == "violin" and m_idx == 0 and n_i == 0:
+                xml.append('<notations><technical><down-bow/></technical></notations>')
+            if word and inst_id != "drums":
+                clean_w = word.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                xml.append(f'<lyric number="1"><text>{clean_w}</text></lyric>')
+            xml.append('</note>')
+        xml.append('</measure>')
+    xml.append('</part></score-partwise>')
+    return "\n".join(xml)
 
-if uploaded and st.button(t[5]):
-    with st.spinner(t[6]):
+if uploaded and st.button(t[7]):
+    with st.spinner(t[8]):
         with tempfile.TemporaryDirectory() as tmp:
             try:
                 p = os.path.join(tmp, uploaded.name)
                 with open(p, "wb") as f:
                     f.write(uploaded.getbuffer())
                 n_chk = max(1, int(np.ceil(librosa.get_duration(path=p) / 30.0)))
-                all_notes, al_words, raw_lyr = list(), list(), list()
+                all_notes_dur, al_words, raw_lyr = [], [], []
                 rec, prog = sr.Recognizer(), st.progress(0.0)
                 for ci in range(n_chk):
                     y, sr_r = librosa.load(p, sr=16000, offset=ci * 30.0, duration=30.0)
@@ -149,47 +145,88 @@ if uploaded and st.button(t[5]):
                         continue
                     f0, vcd, _ = librosa.pyin(y, fmin=librosa.note_to_hz("C3"), fmax=librosa.note_to_hz("C6"), sr=sr_r)
                     mids = librosa.hz_to_midi(f0)
-                    cn, cur, cnt = list(), None, 0
+                    cn, cur, cnt = [], None, 0
                     for i, v in enumerate(vcd):
                         m = int(round(mids[i])) if (v and not np.isnan(mids[i])) else None
                         if m == cur:
                             cnt += 1
                         else:
                             if cur is not None and cnt >= 6:
-                                cn.append(cur)
+                                cn.append((cur, cnt))
                             cur, cnt = m, 1
-                    cw = list()
-                    try:
-                        wp = os.path.join(tmp, f"c_{ci}.wav")
-                        sf.write(wp, y, 16000)
-                        with sr.AudioFile(wp) as src:
-                            txt = rec.recognize_google(rec.record(src), language=LANGS[v_lang][1])
-                            cw = txt.split()
-                            raw_lyr.append(txt)
-                    except Exception:
-                        pass
+                    cw = []
+                    if inst_key != "drums":
+                        try:
+                            wp = os.path.join(tmp, f"c_{ci}.wav")
+                            sf.write(wp, y, 16000)
+                            with sr.AudioFile(wp) as src:
+                                txt = rec.recognize_google(rec.record(src), language=LANGS[v_lang][1])
+                                cw = txt.split()
+                                raw_lyr.append(txt)
+                        except Exception:
+                            pass
                     for ni in range(len(cn)):
                         al_words.append(cw[ni] if ni < len(cw) else "")
-                    all_notes.extend(cn)
+                    all_notes_dur.extend(cn)
                     del y, f0, vcd, mids
                     gc.collect()
                     prog.progress(min(1.0, (ci + 1) / n_chk))
-                if not all_notes:
-                    st.warning(t[7])
+
+                if not all_notes_dur:
+                    st.warning(t[9])
                 else:
-                    dkey = detect_key(all_notes)
-                    st.success(t[8].format(key=dkey, n=len(all_notes)))
+                    root_pc, (orig_fifths, orig_label) = detect_root_and_fifths([x[0] for x in all_notes_dur])
+                    if target_key == "auto":
+                        shift, final_fifths, final_label = 0, orig_fifths, orig_label
+                    else:
+                        t_label, t_pc, final_fifths = KEY_OPTIONS[target_key]
+                        shift = (t_pc - root_pc)
+                        if shift > 6:
+                            shift -= 12
+                        elif shift < -6:
+                            shift += 12
+                        final_label = t_label
+
+                    inst_display = INSTRUMENTS[inst_key][0]
+                    st.success(t[10].format(inst=inst_display, key=final_label, n=len(all_notes_dur)))
                     flyr = " ".join(raw_lyr)
-                    ed = st.text_area(t[9], value=flyr, height=110)
-                    fwords = ed.split() if ed.strip() != flyr.strip() else al_words
-                    ftitle = song_title.strip() if song_title.strip() else t[14]
-                    png_b, pdf_b = build_pages(all_notes, fwords, ftitle, dkey)
-                    st.image(png_b, caption=t[10], use_container_width=True)
+                    if inst_key != "drums":
+                        ed = st.text_area(t[11], value=flyr, height=100)
+                        fwords = ed.split() if ed.strip() != flyr.strip() else al_words
+                    else:
+                        fwords = []
+                    ftitle = song_title.strip() if song_title.strip() else t[16]
+
+                    xml_str = build_musicxml(all_notes_dur, fwords, ftitle, final_fifths, shift, inst_key)
+                    tk = verovio.toolkit()
+                    tk.setOptions({"scale": 40, "pageWidth": 2100, "pageHeight": 2970, "adjustPageHeight": 1})
+                    tk.loadData(xml_str)
+
+                    svg_p1 = tk.renderToSVG(1)
+                    png_bytes = cairosvg.svg2png(bytestring=svg_p1.encode("utf-8"))
+                    st.image(png_bytes, caption=t[12], use_container_width=True)
+
+                    pdf_bytes = cairosvg.svg2pdf(bytestring=svg_p1.encode("utf-8"))
                     b1, b2 = st.columns(2)
-                    b1.download_button(t[11], png_b.getvalue(), "pro_sheet_music.png", "image/png")
-                    b2.download_button(t[12], pdf_b.getvalue(), "pro_sheet_music.pdf", "application/pdf")
+                    b1.download_button(t[13], png_bytes, f"{inst_key}_sheet_music.png", "image/png")
+                    b2.download_button(t[14], pdf_bytes, f"{inst_key}_sheet_music.pdf", "application/pdf")
             except Exception as e:
                 st.error(f"Error: {e}")
 
 st.divider()
-st.link_button(t[15], DONATE_URL, use_container_width=True)
+with st.expander(t[17], expanded=True):
+    col_qr, col_info = st.columns([1, 2])
+    with col_qr:
+        st.image(
+            "https://vietqr.io",
+            caption="VietQR - Vietcombank (Napas 247)",
+            use_container_width=True
+        )
+    with col_info:
+        st.markdown("""
+        **Cảm ơn bạn đã ủng hộ duy trì web miễn phí! / Thank you for your support!**
+        * **Ngân hàng (Bank):** Vietcombank (Joint Stock Commercial Bank for Foreign Trade of Vietnam)
+        * **Số tài khoản (Account Number):** `0481000870811`
+        * **Chủ tài khoản (Account Name):** `NGUYEN DUC THO`
+        * **Mã chuyển tiền quốc tế (SWIFT Code):** `BFTVVNVX`
+        """)
