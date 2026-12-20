@@ -219,13 +219,18 @@ if uploaded and st.button(t[7]):
                     png_bytes = cairosvg.svg2png(bytestring=svg_p1.encode("utf-8"))
                     st.image(png_bytes, caption=t[12], use_container_width=True)
 
-                    writer = PdfWriter()
+                                        writer = PdfWriter()
                     for p_i in range(1, tk.getPageCount() + 1):
                         p_svg = fix_svg(tk.renderToSVG(p_i))
                         p_pdf = cairosvg.svg2pdf(bytestring=p_svg.encode("utf-8"))
-                        writer.append(io.BytesIO(p_pdf))
+                        p_stream = io.BytesIO(p_pdf)
+                        p_stream.seek(0)
+                        writer.append(p_stream)
                     pdf_out = io.BytesIO()
                     writer.write(pdf_out)
+                    writer.close()
+                    pdf_out.seek(0)
+
 
                     b1, b2 = st.columns(2)
                     b1.download_button(t[13], png_bytes, f"{inst_key}_sheet_music.png", "image/png")
