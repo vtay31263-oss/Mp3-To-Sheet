@@ -1,4 +1,4 @@
 streamlit
-basic-pitch
-tensorflow
-music21
+librosa
+numpy
+matplotlib
