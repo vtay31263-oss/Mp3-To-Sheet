@@ -4,6 +4,8 @@ import librosa, soundfile as sf
 import speech_recognition as sr
 import verovio
 import cairosvg
+import re
+from pypdf import PdfWriter
 import streamlit as st
 
 st.set_page_config(page_title="MP3 to Multi-Instrument Sheet Music", page_icon="🎼", layout="centered")
@@ -197,20 +199,29 @@ if uploaded and st.button(t[7]):
                     ftitle = song_title.strip() if song_title.strip() else t[16]
 
                     xml_str = build_musicxml(all_notes_dur, fwords, ftitle, final_fifths, shift, inst_key)
-                    tk = verovio.toolkit()
-                    tk.setOptions({"scale": 40, "pageWidth": 2100, "pageHeight": 2970, "adjustPageHeight": 1})
+                                       tk = verovio.toolkit()
+                    tk.setOptions({"scale": 40, "pageWidth": 2100, "pageHeight": 2970, "adjustPageHeight": 1, "svgViewBox": 1})
                     tk.loadData(xml_str)
 
-                    svg_p1 = tk.renderToSVG(1)
-                    png_bytes = cairosvg.svg2png(bytestring=svg_p1.encode("utf-8"), output_width=1400)
+                    def fix_svg(raw_svg):
+                        return re.sub(r'<svg[^>]*>', '<svg xmlns="http://w3.org" width="1400" height="1980" viewBox="0 0 2100 2970">', raw_svg, count=1)
+
+                    svg_p1 = fix_svg(tk.renderToSVG(1))
+                    png_bytes = cairosvg.svg2png(bytestring=svg_p1.encode("utf-8"))
                     st.image(png_bytes, caption=t[12], use_container_width=True)
 
-                    num_pages = tk.getPageCount()
-                    all_svgs = "".join([tk.renderToSVG(p_i) for p_i in range(1, num_pages + 1)])
-                    pdf_bytes = cairosvg.svg2pdf(bytestring=all_svgs.encode("utf-8"), output_width=1400)
+                    writer = PdfWriter()
+                    for p_i in range(1, tk.getPageCount() + 1):
+                        p_svg = fix_svg(tk.renderToSVG(p_i))
+                        p_pdf = cairosvg.svg2pdf(bytestring=p_svg.encode("utf-8"))
+                        writer.append(io.BytesIO(p_pdf))
+                    pdf_out = io.BytesIO()
+                    writer.write(pdf_out)
+
                     b1, b2 = st.columns(2)
                     b1.download_button(t[13], png_bytes, f"{inst_key}_sheet_music.png", "image/png")
-                    b2.download_button(t[14], pdf_bytes, f"{inst_key}_sheet_music.pdf", "application/pdf")
+                    b2.download_button(t[14], pdf_out.getvalue(), f"{inst_key}_sheet_music.pdf", "application/pdf")
+
             except Exception as e:
                 st.error(f"Error: {e}")
 
