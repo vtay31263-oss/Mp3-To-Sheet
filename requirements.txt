@@ -1,3 +1,4 @@
 streamlit
 basic-pitch
+tensorflow
 music21
