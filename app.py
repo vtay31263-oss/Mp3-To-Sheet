@@ -32,6 +32,7 @@ KEY_OPTIONS = {
     "D": ("D Major / B Minor (2♯: F♯, C♯)", 2, 2),
     "F": ("F Major / D Minor (1♭: B♭)", 5, -1)
 }
+
 try:
     hdr = st.context.headers.get("Accept-Language", "en").split(",")[0].split("-")[0].lower()
     def_lang = hdr if hdr in LANGS else "en"
@@ -52,7 +53,6 @@ v_lang = r2c1.selectbox(t[4], keys, index=keys.index(lang), format_func=lambda k
 target_key = r2c2.selectbox(t[5], list(KEY_OPTIONS.keys()), format_func=lambda k: KEY_OPTIONS[k][0])
 
 uploaded = st.file_uploader(t[6], type=("mp3", "wav"))
-
 def detect_root_and_fifths(notes):
     pcs = tuple(m % 12 for m in notes)
     root_pc = max(set(pcs), key=pcs.count)
@@ -77,6 +77,7 @@ def midi_to_xml_pitch(m, fifths, min_m, max_m):
         steps = ("C", "C", "D", "D", "E", "F", "F", "G", "G", "A", "A", "B")
         alters = (0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0)
     return steps[pc], alters[pc], octave
+
 def build_musicxml(notes_dur, words, title, fifths, shift, inst_id):
     inst_name, min_m, max_m, inst_shift = INSTRUMENTS[inst_id]
     clean_inst = inst_name.split(" ", 1)[1]
@@ -230,17 +231,6 @@ if uploaded and st.button(t[7]):
                     b1.download_button(t[13], png_bytes, f"{inst_key}_sheet_music.png", "image/png")
                     b2.download_button(t[14], pdf_out.getvalue(), f"{inst_key}_sheet_music.pdf", "application/pdf")
             except Exception as e:
-                   st.error(f"Error: {e}")
-
-st.divider()
-with st.expander(t[17], expanded=False):
-    c_qr, c_txt = st.columns([1, 2.5])
-    c_qr.image(make_vcb_qr(), width=145)
-    c_txt.markdown("**Vietcombank** (`BFTVVNVX`) • STK: `0481000870811` • Chủ TK: `NGUYEN DUC THO`")
-    b1, b2 = st.columns(2)
-    b1.download_button(t[13], png_bytes, f"{inst_key}_sheet_music.png", "image/png")
-    b2.download_button(t[14], pdf_out.getvalue(), f"{inst_key}_sheet_music.pdf", "application/pdf")
-            except Exception as e:
                 st.error(f"Error: {e}")
 
 st.divider()
@@ -248,5 +238,3 @@ with st.expander(t[17], expanded=False):
     c_qr, c_txt = st.columns([1, 2.5])
     c_qr.image(make_vcb_qr(), width=145)
     c_txt.markdown("**Vietcombank** (`BFTVVNVX`) • STK: `0481000870811` • Chủ TK: `NGUYEN DUC THO`")
-
-
