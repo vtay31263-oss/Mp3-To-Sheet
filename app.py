@@ -3,14 +3,205 @@ import os
 import tempfile
 import numpy as np
 import librosa
+import soundfile as sf
 import matplotlib.pyplot as plt
+import speech_recognition as sr
 import streamlit as st
 
-st.set_page_config(page_title="Chuyển MP3 sang Sheet Nhạc", page_icon="🎵")
-st.title("🎵 Chuyển MP3 sang Sheet Nhạc Miễn Phí")
-st.write("Tải lên bản thu âm MP3 (tốt nhất là Piano, Guitar độc tấu hoặc giọng hát). Hệ thống sẽ tự động phân tích cao độ và xuất ra ảnh Sheet nhạc.")
+st.set_page_config(page_title="MP3 to Sheet Music & Lyrics", page_icon="🎵", layout="centered")
 
-uploaded_file = st.file_uploader("Chọn file nhạc (MP3 hoặc WAV)", type=["mp3", "wav"])
+TRANSLATIONS = {
+    "en": {
+        "name": "English (Global)",
+        "speech_code": "en-US",
+        "title": "🎵 Free MP3 to Sheet Music & Lyrics",
+        "desc": "Upload an MP3 or WAV audio file. AI will transcribe the melody into standard notation (C, D, E, F, G, A, B), extract lyrics, and export PNG & PDF.",
+        "vocal_lang": "Vocal Language (for Lyrics AI):",
+        "upload": "Upload your audio file (MP3 or WAV)",
+        "btn_generate": "Generate Sheet Music & Lyrics",
+        "spinner": "Analyzing melody notes and transcribing vocals...",
+        "warn_no_notes": "Could not detect clear melody notes. Please try a solo instrument or clear vocal track.",
+        "success": "Success! Detected {count} musical notes.",
+        "lyrics_label": "Extracted Lyrics (Editable before downloading):",
+        "no_vocals": "No clear vocals detected (Instrumental track).",
+        "preview": "Sheet Music Preview",
+        "dl_png": "⬇️ Download Image (PNG)",
+        "dl_pdf": "📄 Download Document (PDF)",
+        "song_title": "Song Title (Optional):",
+        "default_sheet_title": "Transcribed Sheet Music"
+    },
+    "vi": {
+        "name": "Tiếng Việt (Việt Nam)",
+        "speech_code": "vi-VN",
+        "title": "🎵 Chuyển MP3 sang Sheet Nhạc & Lời Bài Hát",
+        "desc": "Tải lên file MP3 hoặc WAV. AI sẽ tự động phân tích giai điệu sang ký hiệu nốt chuẩn quốc tế (C, D, E, F, G, A, B), chép lời và xuất file PNG & PDF.",
+        "vocal_lang": "Ngôn ngữ giọng hát (để AI chép lời):",
+        "upload": "Chọn file âm thanh của bạn (MP3 hoặc WAV)",
+        "btn_generate": "Tạo Sheet Nhạc & Lời Bài Hát",
+        "spinner": "Đang phân tích cao độ nốt nhạc và chép lời bài hát...",
+        "warn_no_notes": "Không nhận diện được giai điệu rõ ràng. Hãy thử bản thu 1 nhạc cụ hoặc giọng hát rõ hơn.",
+        "success": "Thành công! Đã nhận diện được {count} nốt nhạc.",
+        "lyrics_label": "Lời bài hát trích xuất (Có thể sửa lại trước khi tải):",
+        "no_vocals": "Không phát hiện giọng hát rõ ràng (Bản nhạc không lời).",
+        "preview": "Xem trước Sheet Nhạc",
+        "dl_png": "⬇️ Tải về Ảnh (PNG)",
+        "dl_pdf": "📄 Tải về Tài Liệu (PDF)",
+        "song_title": "Tên bài hát (Tùy chọn):",
+        "default_sheet_title": "Bản Nhạc Ký Âm"
+    },
+    "ja": {
+        "name": "日本語 (日本)",
+        "speech_code": "ja-JP",
+        "title": "🎵 無料 MP3 楽譜・歌詞自動作成",
+        "desc": "MP3またはWAVファイルをアップロードすると、AIがメロディを国際標準音名（C, D, E, F, G, A, B）で楽譜化し、歌詞を抽出してPNGとPDFを作成します。",
+        "vocal_lang": "ボーカル言語（歌詞認識用）:",
+        "upload": "音声ファイルをアップロード (MP3 / WAV)",
+        "btn_generate": "楽譜と歌詞を生成する",
+        "spinner": "メロディと歌詞を解析しています...",
+        "warn_no_notes": "明確なメロディを検出できませんでした。ソロ楽器やクリアなボーカル音源をお試しください。",
+        "success": "完了！ {count} 個の音符を検出しました。",
+        "lyrics_label": "抽出された歌詞（ダウンロード前に編集可能）:",
+        "no_vocals": "明確なボーカルが検出されませんでした（インストゥルメンタル）。",
+        "preview": "楽譜プレビュー",
+        "dl_png": "⬇️ 画像をダウンロード (PNG)",
+        "dl_pdf": "📄 PDFをダウンロード (PDF)",
+        "song_title": "曲名（任意）:",
+        "default_sheet_title": "Transcribed Sheet Music"
+    },
+    "ko": {
+        "name": "한국어 (대한민국)",
+        "speech_code": "ko-KR",
+        "title": "🎵 무료 MP3 악보 및 가사 자동 변환",
+        "desc": "MP3 또는 WAV 파일을 업로드하면 AI가 멜로디를 국제 표준 음계(C, D, E, F, G, A, B) 악보로 변환하고 가사를 추출하여 PNG 및 PDF로 제공합니다.",
+        "vocal_lang": "보컬 언어 (가사 인식용):",
+        "upload": "오디오 파일 업로드 (MP3 또는 WAV)",
+        "btn_generate": "악보 및 가사 생성하기",
+        "spinner": "멜로디 음정과 가사를 분석하는 중입니다...",
+        "warn_no_notes": "뚜렷한 멜로디를 감지하지 못했습니다. 솔로 악기나 선명한 보컬 파일을 사용해 보세요.",
+        "success": "성공! {count}개의 음표를 감지했습니다.",
+        "lyrics_label": "추출된 가사 (다운로드 전 수정 가능):",
+        "no_vocals": "선명한 보컬이 감지되지 않았습니다 (연주곡).",
+        "preview": "악보 미리보기",
+        "dl_png": "⬇️ 이미지 다운로드 (PNG)",
+        "dl_pdf": "📄 문서 다운로드 (PDF)",
+        "song_title": "곡 제목 (선택 사항):",
+        "default_sheet_title": "Transcribed Sheet Music"
+    },
+    "zh": {
+        "name": "中文 (简体/繁體)",
+        "speech_code": "zh-CN",
+        "title": "🎵 免费 MP3 转五线谱与歌词",
+        "desc": "上传 MP3 或 WAV 音频文件，AI 将自动识别旋律并生成国际标准音名（C, D, E, F, G, A, B）乐谱与歌词，支持导出 PNG 和 PDF。",
+        "vocal_lang": "人声语言（用于歌词识别）：",
+        "upload": "上传音频文件（MP3 或 WAV）",
+        "btn_generate": "生成五线谱与歌词",
+        "spinner": "正在分析旋律音高并识别歌词...",
+        "warn_no_notes": "未能检测到清晰的旋律音符，请尝试上传独奏乐器或清晰人声。",
+        "success": "转换成功！共识别到 {count} 个音符。",
+        "lyrics_label": "提取的歌词（下载前可自由编辑）：",
+        "no_vocals": "未检测到清晰人声（纯音乐）。",
+        "preview": "五线谱预览",
+        "dl_png": "⬇️ 下载图片 (PNG)",
+        "dl_pdf": "📄 下载文档 (PDF)",
+        "song_title": "歌曲名称（选填）：",
+        "default_sheet_title": "Transcribed Sheet Music"
+    },
+    "es": {
+        "name": "Español (España / Latinoamérica)",
+        "speech_code": "es-ES",
+        "title": "🎵 Convertir MP3 a Partitura y Letra Gratis",
+        "desc": "Sube un archivo MP3 o WAV. La IA transcribirá la melodía en notación internacional (C, D, E, F, G, A, B), extraerá la letra y creará archivos PNG y PDF.",
+        "vocal_lang": "Idioma vocal (para transcribir letra):",
+        "upload": "Sube tu archivo de audio (MP3 o WAV)",
+        "btn_generate": "Generar Partitura y Letra",
+        "spinner": "Analizando notas musicales y transcribiendo voz...",
+        "warn_no_notes": "No se detectaron notas claras. Prueba con un instrumento solista o voz clara.",
+        "success": "¡Éxito! Se detectaron {count} notas musicales.",
+        "lyrics_label": "Letra extraída (Editable antes de descargar):",
+        "no_vocals": "No se detectó voz clara (Pista instrumental).",
+        "preview": "Vista previa de la partitura",
+        "dl_png": "⬇️ Descargar Imagen (PNG)",
+        "dl_pdf": "📄 Descargar Documento (PDF)",
+        "song_title": "Título de la canción (Opcional):",
+        "default_sheet_title": "Transcribed Sheet Music"
+    },
+    "fr": {
+        "name": "Français (France)",
+        "speech_code": "fr-FR",
+        "title": "🎵 Convertir MP3 en Partition et Paroles Gratuit",
+        "desc": "Importez un fichier MP3 ou WAV. L'IA transcrit la mélodie en notation internationale (C, D, E, F, G, A, B), extrait les paroles et génère des fichiers PNG et PDF.",
+        "vocal_lang": "Langue vocale (pour les paroles) :",
+        "upload": "Importez votre fichier audio (MP3 ou WAV)",
+        "btn_generate": "Générer la Partition et les Paroles",
+        "spinner": "Analyse des notes et transcription des paroles en cours...",
+        "warn_no_notes": "Aucune mélodie claire détectée. Essayez un instrument solo ou une voix claire.",
+        "success": "Succès ! {count} notes musicales détectées.",
+        "lyrics_label": "Paroles extraites (Modifiables avant téléchargement) :",
+        "no_vocals": "Aucune voix claire détectée (Piste instrumentale).",
+        "preview": "Aperçu de la partition",
+        "dl_png": "⬇️ Télécharger l'image (PNG)",
+        "dl_pdf": "📄 Télécharger le document (PDF)",
+        "song_title": "Titre de la chanson (Optionnel) :",
+        "default_sheet_title": "Transcribed Sheet Music"
+    },
+    "de": {
+        "name": "Deutsch (Deutschland)",
+        "speech_code": "de-DE",
+        "title": "🎵 Kostenlos MP3 in Noten & Songtext umwandeln",
+        "desc": "Laden Sie eine MP3- oder WAV-Datei hoch. Die KI transkribiert die Melodie in internationale Notation (C, D, E, F, G, A, B), erkennt den Text und erstellt PNG & PDF.",
+        "vocal_lang": "Gesangssprache (für Texterkennung):",
+        "upload": "Audiodatei hochladen (MP3 oder WAV)",
+        "btn_generate": "Noten & Text generieren",
+        "spinner": "Melodie und Gesang werden analysiert...",
+        "warn_no_notes": "Keine klare Melodie erkannt. Bitte versuchen Sie ein Soloinstrument oder klaren Gesang.",
+        "success": "Erfolg! {count} Musiknoten erkannt.",
+        "lyrics_label": "Erkannter Songtext (Vor dem Download bearbeitbar):",
+        "no_vocals": "Kein klarer Gesang erkannt (Instrumentalstück).",
+        "preview": "Notenvorschau",
+        "dl_png": "⬇️ Bild herunterladen (PNG)",
+        "dl_pdf": "📄 Dokument herunterladen (PDF)",
+        "song_title": "Songtitel (Optional):",
+        "default_sheet_title": "Transcribed Sheet Music"
+    }
+}
+
+def detect_user_language():
+    try:
+        accept_lang = st.context.headers.get("Accept-Language", "en")
+        primary_lang = accept_lang.split(",")[0].split("-")[0].lower()
+        if primary_lang in TRANSLATIONS:
+            return primary_lang
+    except Exception:
+        pass
+    return "en"
+
+detected_lang = detect_user_language()
+lang_keys = list(TRANSLATIONS.keys())
+
+selected_lang = st.selectbox(
+    "🌐 Language / Ngôn ngữ:",
+    options=lang_keys,
+    index=lang_keys.index(detected_lang),
+    format_func=lambda k: TRANSLATIONS[k]["name"]
+)
+
+t = TRANSLATIONS[selected_lang]
+
+st.title(t["title"])
+st.write(t["desc"])
+
+col_meta1, col_meta2 = st.columns(2)
+with col_meta1:
+    custom_title = st.text_input(t["song_title"], placeholder="My Song")
+with col_meta2:
+    vocal_lang_key = st.selectbox(
+        t["vocal_lang"],
+        options=lang_keys,
+        index=lang_keys.index(selected_lang),
+        format_func=lambda k: TRANSLATIONS[k]["name"]
+    )
+
+uploaded_file = st.file_uploader(t["upload"], type=["mp3", "wav"])
 
 def midi_to_staff_pos(midi_num):
     note_in_octave = midi_num % 12
@@ -20,103 +211,3 @@ def midi_to_staff_pos(midi_num):
     pos = (octave - 4) * 7 + step_map[note_in_octave]
     return pos, sharp_map[note_in_octave]
 
-def create_sheet_image(notes_list):
-    notes_per_line = 20
-    num_lines = max(1, (len(notes_list) + notes_per_line - 1) // notes_per_line)
-    
-    fig, ax = plt.subplots(figsize=(12, 2.8 * num_lines), dpi=150)
-    ax.set_xlim(0, notes_per_line + 2)
-    ax.set_ylim(-num_lines * 14, 6)
-    ax.axis("off")
-    
-    for line_idx in range(num_lines):
-        base_y = -line_idx * 14
-        # Vẽ 5 dòng kẻ khuông nhạc
-        for staff_line in:
-            ax.plot([0.5, notes_per_line + 1.5], [base_y + staff_line, base_y + staff_line], color="black", linewidth=1)
-        
-        # Ký hiệu khóa Sol đầu dòng
-        ax.text(0.8, base_y + 5, "𝄞", fontsize=36, va="center", ha="center")
-        
-        line_notes = notes_list[line_idx * notes_per_line : (line_idx + 1) * notes_per_line]
-        for i, (midi_num, note_name) in enumerate(line_notes):
-            x = i + 2.2
-            pos, is_sharp = midi_to_staff_pos(midi_num)
-            y = base_y + pos
-            
-            # Vẽ dòng kẻ phụ nếu nốt nằm ngoài khuông
-            if pos <= 0:
-                for ledger in range(0, pos - 1, -2):
-                    ax.plot([x - 0.35, x + 0.35], [base_y + ledger, base_y + ledger], color="black", linewidth=1)
-            elif pos >= 12:
-                for ledger in range(12, pos + 1, 2):
-                    ax.plot([x - 0.35, x + 0.35], [base_y + ledger, base_y + ledger], color="black", linewidth=1)
-            
-            # Vẽ dấu thăng (#) nếu có
-            if is_sharp:
-                ax.text(x - 0.45, y, "♯", fontsize=12, va="center", ha="center")
-                
-            # Vẽ đầu nốt nhạc
-            ax.scatter([x], [y], color="black", s=90, zorder=3)
-            # Vẽ đuôi nốt nhạc
-            stem_dir = 1 if pos < 6 else -1
-            stem_x = x + 0.14 if stem_dir == 1 else x - 0.14
-            ax.plot([stem_x, stem_x], [y, y + 3.2 * stem_dir], color="black", linewidth=1.3)
-            # Ghi tên nốt nhỏ bên dưới
-            ax.text(x, base_y - 3.5, note_name, fontsize=8, color="#333333", ha="center")
-
-    plt.tight_layout()
-    buf = io.BytesIO()
-    plt.savefig(buf, format="png", bbox_inches="tight", facecolor="white")
-    plt.close(fig)
-    buf.seek(0)
-    return buf
-
-def extract_notes(audio_path):
-    y, sr = librosa.load(audio_path, sr=22050, duration=45)
-    f0, voiced_flag, _ = librosa.pyin(
-        y, fmin=librosa.note_to_hz('C3'), fmax=librosa.note_to_hz('C6'), sr=sr
-    )
-    midi_notes = librosa.hz_to_midi(f0)
-    
-    extracted = []
-    current_midi = None
-    count = 0
-    
-    for i, voiced in enumerate(voiced_flag):
-        m = int(round(midi_notes[i])) if (voiced and not np.isnan(midi_notes[i])) else None
-        if m == current_midi:
-            count += 1
-        else:
-            if current_midi is not None and count >= 4:
-                name = librosa.midi_to_note(current_midi)
-                extracted.append((current_midi, name))
-            current_midi = m
-            count = 1
-    return extracted[:80]
-
-if uploaded_file is not None:
-    st.audio(uploaded_file)
-    if st.button("Bắt đầu chuyển đổi sang Sheet nhạc"):
-        with st.spinner("Đang phân tích cao độ và vẽ khuông nhạc..."):
-            with tempfile.TemporaryDirectory() as tmpdir:
-                try:
-                    input_path = os.path.join(tmpdir, uploaded_file.name)
-                    with open(input_path, "wb") as f:
-                        f.write(uploaded_file.getbuffer())
-
-                    notes = extract_notes(input_path)
-                    if not notes:
-                        st.warning("Không nhận diện được giai điệu rõ ràng từ file này. Hãy thử bản thu âm 1 nhạc cụ rõ tiếng hơn.")
-                    else:
-                        img_buffer = create_sheet_image(notes)
-                        st.success(f"Đã nhận diện được {len(notes)} nốt nhạc!")
-                        st.image(img_buffer, caption="Bản xem trước Sheet nhạc", use_container_width=True)
-                        st.download_button(
-                            label="⬇️ Tải về ảnh Sheet Nhạc (PNG)",
-                            data=img_buffer.getvalue(),
-                            file_name="sheet_nhac.png",
-                            mime="image/png"
-                        )
-                except Exception as e:
-                    st.error(f"Đã xảy ra lỗi: {str(e)}")
