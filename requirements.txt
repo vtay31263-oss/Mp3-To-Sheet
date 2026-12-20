@@ -6,3 +6,4 @@ SpeechRecognition
 verovio
 cairosvg
 pypdf
+qrcode
