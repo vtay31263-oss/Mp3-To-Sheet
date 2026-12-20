@@ -237,3 +237,15 @@ with st.expander(t[17], expanded=False):
     c_qr, c_txt = st.columns([1, 2.5])
     c_qr.image(make_vcb_qr(), width=145)
     c_txt.markdown("**Vietcombank** (`BFTVVNVX`) • STK: `0481000870811` • Chủ TK: `NGUYEN DUC THO`")
+                        b1, b2 = st.columns(2)
+                    b1.download_button(t[13], png_bytes, f"{inst_key}_sheet_music.png", "image/png")
+                    b2.download_button(t[14], pdf_out.getvalue(), f"{inst_key}_sheet_music.pdf", "application/pdf")
+            except Exception as e:
+                st.error(f"Error: {e}")
+
+st.divider()
+with st.expander(t[17], expanded=False):
+    c_qr, c_txt = st.columns([1, 2.5])
+    c_qr.image(make_vcb_qr(), width=145)
+    c_txt.markdown("**Vietcombank** (`BFTVVNVX`) • STK: `0481000870811` • Chủ TK: `NGUYEN DUC THO`")
+
