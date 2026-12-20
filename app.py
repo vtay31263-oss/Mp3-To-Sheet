@@ -198,8 +198,8 @@ if uploaded and st.button(t[7]):
                         fwords = []
                     ftitle = song_title.strip() if song_title.strip() else t[16]
 
-                    xml_str = build_musicxml(all_notes_dur, fwords, ftitle, final_fifths, shift, inst_key)
-                                       tk = verovio.toolkit()
+                                      xml_str = build_musicxml(all_notes_dur, fwords, ftitle, final_fifths, shift, inst_key)
+                    tk = verovio.toolkit()
                     tk.setOptions({"scale": 40, "pageWidth": 2100, "pageHeight": 2970, "adjustPageHeight": 1, "svgViewBox": 1})
                     tk.loadData(xml_str)
 
@@ -221,7 +221,6 @@ if uploaded and st.button(t[7]):
                     b1, b2 = st.columns(2)
                     b1.download_button(t[13], png_bytes, f"{inst_key}_sheet_music.png", "image/png")
                     b2.download_button(t[14], pdf_out.getvalue(), f"{inst_key}_sheet_music.pdf", "application/pdf")
-
             except Exception as e:
                 st.error(f"Error: {e}")
 
