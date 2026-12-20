@@ -216,8 +216,7 @@ if uploaded and st.button(t[7]):
                     tk.setOptions({"scale": 40, "pageWidth": 2100, "pageHeight": 2970, "adjustPageHeight": 1, "svgViewBox": 1})
                     tk.loadData(xml_str)
 
-                    def fix_svg(raw_svg):
-    return re.sub(r'<svg[^>]*>', '<svg xmlns="http://w3.org" width="1400" height="1980" viewBox="0 0 2100 2970">', raw_svg, count=1)
+                                    fix_svg = lambda s: re.sub(r'<svg[^>]*>', '<svg xmlns="' + 'http://' + 'www.w3.org/2000/svg" width="1400" height="1980" viewBox="0 0 2100 2970">', s, count=1)
 
 
                     svg_p1 = fix_svg(tk.renderToSVG(1))
