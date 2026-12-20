@@ -126,3 +126,20 @@ if uploaded and st.button(t[6]):
                     del y, f0, vcd, mids; gc.collect()
                     prog.progress(min(1.0, (ci + 1) / n_chk))
                 if not all_notes: st.warning(t[8])
+                else:
+                    dkey = detect_key(all_notes)
+                    st.success(t[9].format(key=dkey, n=len(all_notes)))
+                    flyr = " ".join(raw_lyr)
+                    ed = st.text_area(t[10], value=flyr, height=110)
+                    fwords = ed.split() if ed.strip() != flyr.strip() else al_words
+                    ftitle = song_title.strip() if song_title.strip() else t[15]
+                    png_b, pdf_b = build_sheet(all_notes, fwords, ftitle, dkey)
+                    st.image(png_b, caption=t[11], use_container_width=True)
+                    b1, b2 = st.columns(2)
+                    b1.download_button(t[12], png_b.getvalue(), "pro_sheet_music.png", "image/png")
+                    b2.download_button(t[13], pdf_b.getvalue(), "pro_sheet_music.pdf", "application/pdf")
+            except Exception as e:
+                st.error(f"Error: {e}")
+
+st.divider()
+st.link_button(t[16], DONATE_URL, use_container_width=True)
