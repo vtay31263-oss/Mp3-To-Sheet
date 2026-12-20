@@ -13,10 +13,8 @@ st.write("Tải lên bản thu âm MP3 (tốt nhất là Piano, Guitar độc t�
 uploaded_file = st.file_uploader("Chọn file nhạc (MP3 hoặc WAV)", type=["mp3", "wav"])
 
 def midi_to_staff_pos(midi_num):
-    # Quy đổi số MIDI sang vị trí dòng/khe trên khuông nhạc khóa Sol (C4 = 0)
     note_in_octave = midi_num % 12
     octave = (midi_num // 12) - 1
-    # Ánh xạ 12 bán âm sang 7 bậc nốt tự nhiên (Do, Re, Mi, Fa, Sol, La, Si)
     step_map = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6]
     sharp_map = [False, True, False, True, False, False, True, False, True, False, True, False]
     pos = (octave - 4) * 7 + step_map[note_in_octave]
@@ -33,7 +31,7 @@ def create_sheet_image(notes_list):
     
     for line_idx in range(num_lines):
         base_y = -line_idx * 14
-        # Vẽ 5 dòng kẻ khuông nhạc (E4=2, G4=4, B4=6, D5=8, F5=10)
+        # Vẽ 5 dòng kẻ khuông nhạc
         for staff_line in:
             ax.plot([0.5, notes_per_line + 1.5], [base_y + staff_line, base_y + staff_line], color="black", linewidth=1)
         
@@ -46,7 +44,7 @@ def create_sheet_image(notes_list):
             pos, is_sharp = midi_to_staff_pos(midi_num)
             y = base_y + pos
             
-            # Vẽ dòng kẻ phụ nếu nốt nằm ngoài khuông (ví dụ Do trung C4 = 0)
+            # Vẽ dòng kẻ phụ nếu nốt nằm ngoài khuông
             if pos <= 0:
                 for ledger in range(0, pos - 1, -2):
                     ax.plot([x - 0.35, x + 0.35], [base_y + ledger, base_y + ledger], color="black", linewidth=1)
@@ -64,7 +62,7 @@ def create_sheet_image(notes_list):
             stem_dir = 1 if pos < 6 else -1
             stem_x = x + 0.14 if stem_dir == 1 else x - 0.14
             ax.plot([stem_x, stem_x], [y, y + 3.2 * stem_dir], color="black", linewidth=1.3)
-            # Ghi tên nốt nhỏ bên dưới để dễ đọc
+            # Ghi tên nốt nhỏ bên dưới
             ax.text(x, base_y - 3.5, note_name, fontsize=8, color="#333333", ha="center")
 
     plt.tight_layout()
@@ -95,7 +93,7 @@ def extract_notes(audio_path):
                 extracted.append((current_midi, name))
             current_midi = m
             count = 1
-    return extracted[:80] # Giới hạn 80 nốt đầu tiên để hiển thị rõ nét
+    return extracted[:80]
 
 if uploaded_file is not None:
     st.audio(uploaded_file)
