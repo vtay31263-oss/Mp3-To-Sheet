@@ -1,4 +1,5 @@
-import gc, io, os, re, tempfile
+import gc, io, os, tempfile
+from xml.sax.saxutils import escape as xml_escape
 import numpy as np
 import librosa, soundfile as sf
 import speech_recognition as sr
@@ -33,26 +34,13 @@ KEY_OPTIONS = {
     "F": ("F Major / D Minor (1♭: B♭)", 5, -1)
 }
 
-try:
-    hdr = st.context.headers.get("Accept-Language", "en").split(",")[0].split("-")[0].lower()
-    def_lang = hdr if hdr in LANGS else "en"
-except Exception:
-    def_lang = "en"
+CHUNK_SECONDS = 30.0
+SAMPLE_RATE = 16000
 
-keys = list(LANGS.keys())
-lang = st.selectbox("🌐 Language:", keys, index=keys.index(def_lang), format_func=lambda k: LANGS[k][0])
-t = LANGS[lang]
-st.title(t[2])
 
-r1c1, r1c2 = st.columns(2)
-song_title = r1c1.text_input(t[15], placeholder="My Song")
-inst_key = r1c2.selectbox(t[3], list(INSTRUMENTS.keys()), format_func=lambda k: INSTRUMENTS[k][0])
-
-r2c1, r2c2 = st.columns(2)
-v_lang = r2c1.selectbox(t[4], keys, index=keys.index(lang), format_func=lambda k: LANGS[k][0])
-target_key = r2c2.selectbox(t[5], list(KEY_OPTIONS.keys()), format_func=lambda k: KEY_OPTIONS[k][0])
-
-uploaded = st.file_uploader(t[6], type=("mp3", "wav"))
+# ----------------------------------------------------------------------------
+# Music helpers
+# ----------------------------------------------------------------------------
 def detect_root_and_fifths(notes):
     pcs = tuple(m % 12 for m in notes)
     root_pc = max(set(pcs), key=pcs.count)
@@ -62,6 +50,7 @@ def detect_root_and_fifths(notes):
     if fs >= 2:
         return root_pc, (2, "D Major / B Minor") if cs >= 2 else (1, "G Major / E Minor")
     return root_pc, (0, "C Major / A Minor")
+
 
 def midi_to_xml_pitch(m, fifths, min_m, max_m):
     while m < min_m:
@@ -78,14 +67,48 @@ def midi_to_xml_pitch(m, fifths, min_m, max_m):
         alters = (0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0)
     return steps[pc], alters[pc], octave
 
+
+def segment_notes(mids, voiced, min_frames=6):
+    """Group consecutive frames with the same pitch into (midi, frame_count) notes."""
+    notes, cur, cnt = [], None, 0
+    for i, v in enumerate(voiced):
+        m = int(round(mids[i])) if (v and not np.isnan(mids[i])) else None
+        if m == cur:
+            cnt += 1
+        else:
+            if cur is not None and cnt >= min_frames:
+                notes.append((cur, cnt))
+            cur, cnt = m, 1
+    # BUGFIX: the last note of every chunk used to be dropped.
+    if cur is not None and cnt >= min_frames:
+        notes.append((cur, cnt))
+    return notes
+
+
+def rest_xml(units):
+    ntype = {1: "eighth", 2: "quarter", 4: "half"}[units]
+    return f'<note><rest/><duration>{units}</duration><type>{ntype}</type></note>'
+
+
+def pad_with_rests(units_left):
+    """Fill the remainder of a 4/4 measure (8 eighth-units) with rests."""
+    out = []
+    for u in (4, 2, 1):
+        while units_left >= u:
+            out.append(rest_xml(u))
+            units_left -= u
+    return out
+
+
 def build_musicxml(notes_dur, words, title, fifths, shift, inst_id):
     inst_name, min_m, max_m, inst_shift = INSTRUMENTS[inst_id]
-    clean_inst = inst_name.split(" ", 1)[1]
+    clean_inst = xml_escape(inst_name.split(" ", 1)[1])
+    # BUGFIX: title must be XML-escaped (a "&" or "<" in the song name broke the score).
+    # BUGFIX: removed the bogus DOCTYPE URL; Verovio does not need it.
     xml = [
         '<?xml version="1.0" encoding="UTF-8"?>',
-        '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://musicxml.org">',
         '<score-partwise version="3.1">',
-        f'<work><work-title>{title}</work-title></work>',
+        f'<work><work-title>{xml_escape(title)}</work-title></work>',
         f'<part-list><score-part id="P1"><part-name>{clean_inst}</part-name></score-part></part-list>',
         '<part id="P1">'
     ]
@@ -93,14 +116,14 @@ def build_musicxml(notes_dur, words, title, fifths, shift, inst_id):
     for idx, (m, units) in enumerate(notes_dur):
         u = 4 if units >= 18 else (2 if units >= 10 else 1)
         if cur_beats + u > 8 and cur_m:
-            measures.append(cur_m)
+            measures.append((cur_m, cur_beats))
             cur_m, cur_beats = [], 0
         cur_m.append((m + shift + inst_shift, u, words[idx] if idx < len(words) else ""))
         cur_beats += u
     if cur_m:
-        measures.append(cur_m)
+        measures.append((cur_m, cur_beats))
 
-    for m_idx, m_notes in enumerate(measures):
+    for m_idx, (m_notes, m_beats) in enumerate(measures):
         xml.append(f'<measure number="{m_idx + 1}">')
         if m_idx == 0:
             if inst_id == "drums":
@@ -122,12 +145,89 @@ def build_musicxml(notes_dur, words, title, fifths, shift, inst_id):
             if inst_id == "violin" and m_idx == 0 and n_i == 0:
                 xml.append('<notations><technical><down-bow/></technical></notations>')
             if word and inst_id != "drums":
-                clean_w = word.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-                xml.append(f'<lyric number="1"><text>{clean_w}</text></lyric>')
+                xml.append(f'<lyric number="1"><text>{xml_escape(word)}</text></lyric>')
             xml.append('</note>')
+        # Complete every bar to 4/4 so barlines stay aligned.
+        xml.extend(pad_with_rests(8 - m_beats))
         xml.append('</measure>')
     xml.append('</part></score-partwise>')
     return "\n".join(xml)
+
+
+# ----------------------------------------------------------------------------
+# Audio analysis
+# ----------------------------------------------------------------------------
+def analyze_audio(data, filename, want_lyrics, speech_lang, progress=None):
+    """Return (notes_dur, words_aligned_to_notes, list_of_recognised_text)."""
+    ext = os.path.splitext(filename)[1].lower() or ".mp3"
+    all_notes, al_words, raw_lyr = [], [], []
+    with tempfile.TemporaryDirectory() as tmp:
+        # BUGFIX: use a fixed safe file name instead of the user's original name.
+        p = os.path.join(tmp, "input" + ext)
+        with open(p, "wb") as f:
+            f.write(data)
+        n_chk = max(1, int(np.ceil(librosa.get_duration(path=p) / CHUNK_SECONDS)))
+        rec = sr.Recognizer()
+        for ci in range(n_chk):
+            y, rate = librosa.load(p, sr=SAMPLE_RATE, offset=ci * CHUNK_SECONDS, duration=CHUNK_SECONDS)
+            if len(y) < 1600:
+                continue
+            f0, vcd, _ = librosa.pyin(y, fmin=librosa.note_to_hz("C3"), fmax=librosa.note_to_hz("C6"), sr=rate)
+            mids = librosa.hz_to_midi(f0)
+            cn = segment_notes(mids, vcd)
+            cw = []
+            if want_lyrics:
+                try:
+                    wp = os.path.join(tmp, f"c_{ci}.wav")
+                    sf.write(wp, y, rate)
+                    with sr.AudioFile(wp) as src:
+                        txt = rec.recognize_google(rec.record(src), language=speech_lang)
+                        cw = txt.split()
+                        raw_lyr.append(txt)
+                except Exception:
+                    pass  # lyrics are optional (needs internet / clear vocals)
+            for ni in range(len(cn)):
+                al_words.append(cw[ni] if ni < len(cw) else "")
+            all_notes.extend(cn)
+            del y, f0, vcd, mids
+            gc.collect()
+            if progress is not None:
+                progress.progress(min(1.0, (ci + 1) / n_chk))
+    return all_notes, al_words, raw_lyr
+
+
+# ----------------------------------------------------------------------------
+# Rendering
+# ----------------------------------------------------------------------------
+def render_score(notes, words, title, fifths, shift, inst_id):
+    """Return (png_bytes_of_page_1, pdf_bytes_of_all_pages)."""
+    xml_str = build_musicxml(notes, words, title, fifths, shift, inst_id)
+    tk = verovio.toolkit(False)  # don't load fonts yet; the path is set just below
+    # BUGFIX: Streamlit runs the script in a worker thread, where Verovio falls
+    # back to a non-existent build-time font path ("Bravura font could not be
+    # loaded"). Point the toolkit at the fonts bundled with the package.
+    font_dir = os.path.join(os.path.dirname(verovio.__file__), "data")
+    if os.path.isdir(font_dir):
+        tk.setResourcePath(font_dir)
+    tk.setOptions({"scale": 40, "pageWidth": 2100, "pageHeight": 2970, "adjustPageHeight": 1, "svgViewBox": 1})
+    if not tk.loadData(xml_str):
+        raise ValueError("Verovio could not read the generated MusicXML.")
+
+    # BUGFIX: the old fix_svg() replaced Verovio's <svg ...> tag, which removed
+    # xmlns:xlink and crashed cairosvg ("unbound prefix"), and forced a wrong
+    # viewBox. Verovio's own SVG is valid, so just let cairosvg scale it.
+    png_bytes = cairosvg.svg2png(bytestring=tk.renderToSVG(1).encode("utf-8"),
+                                 output_width=1400, background_color="white")
+
+    writer = PdfWriter()
+    for p_i in range(1, tk.getPageCount() + 1):
+        p_pdf = cairosvg.svg2pdf(bytestring=tk.renderToSVG(p_i).encode("utf-8"),
+                                 output_width=595, background_color="white")
+        writer.append(io.BytesIO(p_pdf))
+    pdf_out = io.BytesIO()
+    writer.write(pdf_out)
+    return png_bytes, pdf_out.getvalue()
+
 
 def make_vcb_qr():
     payload = "00020101021138570010A00000072701270006970436011304810008708110208QRIBFTTA53037045802VN6304"
@@ -141,102 +241,88 @@ def make_vcb_qr():
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return buf.getvalue()
+
+
+# ----------------------------------------------------------------------------
+# UI
+# ----------------------------------------------------------------------------
+try:
+    hdr = st.context.headers.get("Accept-Language", "en").split(",")[0].split("-")[0].lower()
+    def_lang = hdr if hdr in LANGS else "en"
+except Exception:
+    def_lang = "en"
+
+keys = list(LANGS.keys())
+lang = st.selectbox("🌐 Language:", keys, index=keys.index(def_lang), format_func=lambda k: LANGS[k][0])
+t = LANGS[lang]
+st.title(t[2])
+
+r1c1, r1c2 = st.columns(2)
+song_title = r1c1.text_input(t[15], placeholder="My Song", key="song_title")
+inst_key = r1c2.selectbox(t[3], list(INSTRUMENTS.keys()), format_func=lambda k: INSTRUMENTS[k][0], key="inst_key")
+
+r2c1, r2c2 = st.columns(2)
+v_lang = r2c1.selectbox(t[4], keys, index=keys.index(lang), format_func=lambda k: LANGS[k][0])
+target_key = r2c2.selectbox(t[5], list(KEY_OPTIONS.keys()), format_func=lambda k: KEY_OPTIONS[k][0], key="target_key")
+
+# Fixed keys keep the uploaded file and choices when the UI language (and so the labels) changes.
+uploaded = st.file_uploader(t[6], type=("mp3", "wav"), key="uploader")
+
+if not uploaded:
+    st.session_state.pop("result", None)
+
 if uploaded and st.button(t[7]):
-    with st.spinner(t[8]):
-        with tempfile.TemporaryDirectory() as tmp:
-            try:
-                p = os.path.join(tmp, uploaded.name)
-                with open(p, "wb") as f:
-                    f.write(uploaded.getbuffer())
-                n_chk = max(1, int(np.ceil(librosa.get_duration(path=p) / 30.0)))
-                all_notes_dur, al_words, raw_lyr = [], [], []
-                rec, prog = sr.Recognizer(), st.progress(0.0)
-                for ci in range(n_chk):
-                    y, sr_r = librosa.load(p, sr=16000, offset=ci * 30.0, duration=30.0)
-                    if len(y) < 1600:
-                        continue
-                    f0, vcd, _ = librosa.pyin(y, fmin=librosa.note_to_hz("C3"), fmax=librosa.note_to_hz("C6"), sr=sr_r)
-                    mids = librosa.hz_to_midi(f0)
-                    cn, cur, cnt = [], None, 0
-                    for i, v in enumerate(vcd):
-                        m = int(round(mids[i])) if (v and not np.isnan(mids[i])) else None
-                        if m == cur:
-                            cnt += 1
-                        else:
-                            if cur is not None and cnt >= 6:
-                                cn.append((cur, cnt))
-                            cur, cnt = m, 1
-                    cw = []
-                    if inst_key != "drums":
-                        try:
-                            wp = os.path.join(tmp, f"c_{ci}.wav")
-                            sf.write(wp, y, 16000)
-                            with sr.AudioFile(wp) as src:
-                                txt = rec.recognize_google(rec.record(src), language=LANGS[v_lang][1])
-                                cw = txt.split()
-                                raw_lyr.append(txt)
-                        except Exception:
-                            pass
-                    for ni in range(len(cn)):
-                        al_words.append(cw[ni] if ni < len(cw) else "")
-                    all_notes_dur.extend(cn)
-                    del y, f0, vcd, mids
-                    gc.collect()
-                    prog.progress(min(1.0, (ci + 1) / n_chk))
+    try:
+        with st.spinner(t[8]):
+            prog = st.progress(0.0)
+            notes, words, lyr = analyze_audio(uploaded.getvalue(), uploaded.name,
+                                              inst_key != "drums", LANGS[v_lang][1], prog)
+            prog.empty()
+        if not notes:
+            st.session_state.pop("result", None)
+            st.warning(t[9])
+        else:
+            # BUGFIX: keep the analysis in session_state. Before, everything lived
+            # inside `if st.button(...)`, so editing the lyrics (or clicking a
+            # download button) triggered a rerun and wiped the whole result.
+            st.session_state["run_id"] = st.session_state.get("run_id", 0) + 1
+            st.session_state["result"] = {"id": st.session_state["run_id"], "notes": notes,
+                                          "words": words, "lyrics": " ".join(lyr)}
+    except Exception as e:
+        st.error(f"Error: {e}")
 
-                if not all_notes_dur:
-                    st.warning(t[9])
-                else:
-                    root_pc, (orig_fifths, orig_label) = detect_root_and_fifths([x[0] for x in all_notes_dur])
-                    if target_key == "auto":
-                        shift, final_fifths, final_label = 0, orig_fifths, orig_label
-                    else:
-                        t_label, t_pc, final_fifths = KEY_OPTIONS[target_key]
-                        shift = (t_pc - root_pc)
-                        if shift > 6:
-                            shift -= 12
-                        elif shift < -6:
-                            shift += 12
-                        final_label = t_label
+res = st.session_state.get("result")
+if uploaded and res:
+    try:
+        notes = res["notes"]
+        root_pc, (orig_fifths, orig_label) = detect_root_and_fifths([x[0] for x in notes])
+        if target_key == "auto":
+            shift, final_fifths, final_label = 0, orig_fifths, orig_label
+        else:
+            final_label, t_pc, final_fifths = KEY_OPTIONS[target_key]
+            shift = t_pc - root_pc
+            if shift > 6:
+                shift -= 12
+            elif shift < -6:
+                shift += 12
 
-                    inst_display = INSTRUMENTS[inst_key][0]
-                    st.success(t[10].format(inst=inst_display, key=final_label, n=len(all_notes_dur)))
-                    flyr = " ".join(raw_lyr)
-                    if inst_key != "drums":
-                        ed = st.text_area(t[11], value=flyr, height=100)
-                        fwords = ed.split() if ed.strip() != flyr.strip() else al_words
-                    else:
-                        fwords = []
-                    ftitle = song_title.strip() if song_title.strip() else t[16]
+        st.success(t[10].format(inst=INSTRUMENTS[inst_key][0], key=final_label, n=len(notes)))
 
-                    xml_str = build_musicxml(all_notes_dur, fwords, ftitle, final_fifths, shift, inst_key)
-                    tk = verovio.toolkit()
-                    tk.setOptions({"scale": 40, "pageWidth": 2100, "pageHeight": 2970, "adjustPageHeight": 1, "svgViewBox": 1})
-                    tk.loadData(xml_str)
-                    fix_svg = lambda s: re.sub(r'<svg[^>]*>', '<svg xmlns="' + 'http://' + 'www.w3.org/2000/svg" width="1400" height="1980" viewBox="0 0 2100 2970">', s, count=1)
+        if inst_key != "drums":
+            ed = st.text_area(t[11], value=res["lyrics"], key=f"lyrics_{res['id']}", height=100)
+            fwords = ed.split() if ed.strip() != res["lyrics"].strip() else res["words"]
+        else:
+            fwords = []
+        ftitle = song_title.strip() if song_title.strip() else t[16]
 
-                    svg_p1 = fix_svg(tk.renderToSVG(1))
-                    png_bytes = cairosvg.svg2png(bytestring=svg_p1.encode("utf-8"))
-                    st.image(png_bytes, caption=t[12], use_container_width=True)
+        png_bytes, pdf_bytes = render_score(notes, fwords, ftitle, final_fifths, shift, inst_key)
+        st.image(png_bytes, caption=t[12], use_container_width=True)
 
-                                        writer = PdfWriter()
-                    for p_i in range(1, tk.getPageCount() + 1):
-                        p_svg = fix_svg(tk.renderToSVG(p_i))
-                        p_pdf = cairosvg.svg2pdf(bytestring=p_svg.encode("utf-8"))
-                        p_stream = io.BytesIO(p_pdf)
-                        p_stream.seek(0)
-                        writer.append(p_stream)
-                    pdf_out = io.BytesIO()
-                    writer.write(pdf_out)
-                    writer.close()
-                    pdf_out.seek(0)
-
-
-                    b1, b2 = st.columns(2)
-                    b1.download_button(t[13], png_bytes, f"{inst_key}_sheet_music.png", "image/png")
-                    b2.download_button(t[14], pdf_out.getvalue(), f"{inst_key}_sheet_music.pdf", "application/pdf")
-            except Exception as e:
-                st.error(f"Error: {e}")
+        b1, b2 = st.columns(2)
+        b1.download_button(t[13], png_bytes, f"{inst_key}_sheet_music.png", "image/png")
+        b2.download_button(t[14], pdf_bytes, f"{inst_key}_sheet_music.pdf", "application/pdf")
+    except Exception as e:
+        st.error(f"Error: {e}")
 
 st.divider()
 with st.expander(t[17], expanded=False):
