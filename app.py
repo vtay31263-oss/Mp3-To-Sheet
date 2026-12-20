@@ -135,3 +135,34 @@ if uploaded and st.button(t[5]):
                     try:
                         wp = os.path.join(tmp, f"c_{ci}.wav"); sf.write(wp, y, 16000)
                         with sr.AudioFile(wp) as src:
+                                                        txt = rec.recognize_google(rec.record(src), language=LANGS[v_lang][1])
+                            cw = txt.split()
+                            raw_lyr.append(txt)
+                    except Exception:
+                        pass
+                    for ni in range(len(cn)):
+                        al_words.append(cw[ni] if ni < len(cw) else "")
+                    all_notes.extend(cn)
+                    del y, f0, vcd, mids
+                    gc.collect()
+                    prog.progress(min(1.0, (ci + 1) / n_chk))
+                if not all_notes:
+                    st.warning(t[7])
+                else:
+                    dkey = detect_key(all_notes)
+                    st.success(t[8].format(key=dkey, n=len(all_notes)))
+                    flyr = " ".join(raw_lyr)
+                    ed = st.text_area(t[9], value=flyr, height=110)
+                    fwords = ed.split() if ed.strip() != flyr.strip() else al_words
+                    ftitle = song_title.strip() if song_title.strip() else t[14]
+                    png_b, pdf_b = build_pages(all_notes, fwords, ftitle, dkey)
+                    st.image(png_b, caption=t[10], use_container_width=True)
+                    b1, b2 = st.columns(2)
+                    b1.download_button(t[11], png_b.getvalue(), "pro_sheet_music.png", "image/png")
+                    b2.download_button(t[12], pdf_b.getvalue(), "pro_sheet_music.pdf", "application/pdf")
+            except Exception as e:
+                st.error(f"Error: {e}")
+
+st.divider()
+st.link_button(t[15], DONATE_URL, use_container_width=True)
+
