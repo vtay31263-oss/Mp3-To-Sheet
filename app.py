@@ -1,21 +1,19 @@
-import gc, io, os, tempfile
+import gc, io, os, re, tempfile
 import numpy as np
 import librosa, soundfile as sf
 import speech_recognition as sr
-import verovio
-import cairosvg
-import re
+import verovio, cairosvg, qrcode
 from pypdf import PdfWriter
 import streamlit as st
 
 st.set_page_config(page_title="MP3 to Multi-Instrument Sheet Music", page_icon="🎼", layout="centered")
 
 LANGS = {
-    "en": ("English (Global)", "en-US", "🎼 MP3 to Multi-Instrument Sheet Music", "Instrument:", "Vocal Language:", "Target Key:", "Upload Audio (MP3/WAV)", "Generate Sheet Music", "Transcribing score & lyrics...", "No clear melody/rhythm detected.", "Done! {inst} | Key: {key} ({n} notes).", "Lyrics (Editable):", "Sheet Music Preview (Page 1)", "⬇️ Download PNG", "📄 Download PDF", "Song Title:", "Transcribed Score", "☕ Support the Creator (Buy me a coffee)"),
-    "vi": ("Tiếng Việt (Việt Nam)", "vi-VN", "🎼 Chuyển MP3 sang Sheet Nhiều Nhạc Cụ", "Chọn Nhạc Cụ:", "Ngôn ngữ lời hát:", "Chọn Tông:", "Chọn file nhạc (MP3/WAV)", "Tạo Sheet Nhạc", "Đang phân tích bản nhạc & chép lời...", "Không nhận diện được giai điệu rõ.", "Hoàn tất! Nhạc cụ: {inst} | Tông: {key} ({n} nốt).", "Lời bài hát (Có thể sửa):", "Xem trước bản nhạc (Trang 1)", "⬇️ Tải Ảnh (PNG)", "📄 Tải PDF", "Tên bài hát:", "Bản Nhạc Ký Âm", "☕ Mời tác giả ly cà phê (VietQR / Chuyển khoản)"),
-    "ja": ("日本語 (日本)", "ja-JP", "🎼 MP3 マルチ楽器楽譜作成", "楽器選択:", "ボーカル言語:", "調性:", "音声ファイル (MP3/WAV)", "楽譜を生成", "解析中...", "メロディ未検出", "完了！{inst} | 調性: {key}（{n}音符）", "歌詞（編集可能）:", "プレビュー", "⬇️ PNG保存", "📄 PDF保存", "曲名:", "Transcribed Score", "☕ 作者を支援する（コーヒーをおごる）"),
-    "ko": ("한국어 (대한민국)", "ko-KR", "🎼 MP3 다중 악기 악보 변환", "악기 선택:", "보컬 언어:", "조성:", "오디오 업로드 (MP3/WAV)", "악보 생성", "분석 중...", "멜로디 미감지", "완료! {inst} | 조성: {key} ({n}음표)", "가사 (수정 가능):", "미리보기", "⬇️ PNG 다운로드", "📄 PDF 다운로드", "곡 제목:", "Transcribed Score", "☕ 제작자 후원하기 (커피 한 잔)"),
-    "zh": ("中文 (简体/繁體)", "zh-CN", "🎼 MP3 多乐器专业五线谱", "选择乐器:", "人声语言:", "选择调性:", "上传音频 (MP3/WAV)", "生成乐谱", "正在生成乐谱...", "未检测到旋律", "完成！{inst} | 调性: {key}（{n} 音符）", "歌词（可编辑）:", "预览", "⬇️ 下载 PNG", "📄 下载 PDF", "歌曲名称:", "Transcribed Score", "☕ 赞助作者（请喝杯咖啡）")
+    "en": ("English (Global)", "en-US", "🎼 MP3 to Multi-Instrument Sheet Music", "Instrument:", "Vocal Language:", "Target Key:", "Upload Audio (MP3/WAV)", "Generate Sheet Music", "Transcribing score & lyrics...", "No clear melody/rhythm detected.", "Done! {inst} | Key: {key} ({n} notes).", "Lyrics (Editable):", "Sheet Music Preview (Page 1)", "⬇️ Download PNG", "📄 Download PDF", "Song Title:", "Transcribed Score", "☕ Buy me a coffee (Support this free tool)"),
+    "vi": ("Tiếng Việt (Việt Nam)", "vi-VN", "🎼 Chuyển MP3 sang Sheet Nhiều Nhạc Cụ", "Chọn Nhạc Cụ:", "Ngôn ngữ lời hát:", "Chọn Tông:", "Chọn file nhạc (MP3/WAV)", "Tạo Sheet Nhạc", "Đang phân tích bản nhạc & chép lời...", "Không nhận diện được giai điệu rõ.", "Hoàn tất! Nhạc cụ: {inst} | Tông: {key} ({n} nốt).", "Lời bài hát (Có thể sửa):", "Xem trước bản nhạc (Trang 1)", "⬇️ Tải Ảnh (PNG)", "📄 Tải PDF", "Tên bài hát:", "Bản Nhạc Ký Âm", "☕ Mời tác giả ly cà phê (Vietcombank QR)"),
+    "ja": ("日本語 (日本)", "ja-JP", "🎼 MP3 マルチ楽器楽譜作成", "楽器選択:", "ボーカル言語:", "調性:", "音声ファイル (MP3/WAV)", "楽譜を生成", "解析中...", "メロディ未検出", "完了！{inst} | 調性: {key}（{n}音符）", "歌詞（編集可能）:", "プレビュー", "⬇️ PNG保存", "📄 PDF保存", "曲名:", "Transcribed Score", "☕ コーヒーをおごる"),
+    "ko": ("한국어 (대한민국)", "ko-KR", "🎼 MP3 다중 악기 악보 변환", "악기 선택:", "보컬 언어:", "조성:", "오디오 업로드 (MP3/WAV)", "악보 생성", "분석 중...", "멜로디 미감지", "완료! {inst} | 조성: {key} ({n}음표)", "가사 (수정 가능):", "미리보기", "⬇️ PNG 다운로드", "📄 PDF 다운로드", "곡 제목:", "Transcribed Score", "☕ 커피 한 잔 후원하기"),
+    "zh": ("中文 (简体/繁體)", "zh-CN", "🎼 MP3 多乐器专业五线谱", "选择乐器:", "人声语言:", "选择调性:", "上传音频 (MP3/WAV)", "生成乐谱", "正在生成乐谱...", "未检测到旋律", "完成！{inst} | 调性: {key}（{n} 音符）", "歌词（可编辑）:", "预览", "⬇️ 下载 PNG", "📄 下载 PDF", "歌曲名称:", "Transcribed Score", "☕ 请作者喝杯咖啡")
 }
 
 INSTRUMENTS = {
@@ -130,6 +128,21 @@ def build_musicxml(notes_dur, words, title, fifths, shift, inst_id):
         xml.append('</measure>')
     xml.append('</part></score-partwise>')
     return "\n".join(xml)
+
+def make_vcb_qr():
+    # Chuỗi chuẩn VietQR Napas 247 cho Vietcombank (BIN: 970436) - STK: 0481000870811
+    payload = "00020101021138570010A00000072701270006970436011304810008708110208QRIBFTTA53037045802VN6304"
+    crc = 0xFFFF
+    for b in payload.encode("utf-8"):
+        crc ^= (b << 8)
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x1021) if (crc & 0x8000) else (crc << 1)
+            crc &= 0xFFFF
+    full_qr = f"{payload}{crc:04X}"
+    img = qrcode.make(full_qr, border=1)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
 if uploaded and st.button(t[7]):
     with st.spinner(t[8]):
         with tempfile.TemporaryDirectory() as tmp:
@@ -198,7 +211,7 @@ if uploaded and st.button(t[7]):
                         fwords = []
                     ftitle = song_title.strip() if song_title.strip() else t[16]
 
-                                      xml_str = build_musicxml(all_notes_dur, fwords, ftitle, final_fifths, shift, inst_key)
+                    xml_str = build_musicxml(all_notes_dur, fwords, ftitle, final_fifths, shift, inst_key)
                     tk = verovio.toolkit()
                     tk.setOptions({"scale": 40, "pageWidth": 2100, "pageHeight": 2970, "adjustPageHeight": 1, "svgViewBox": 1})
                     tk.loadData(xml_str)
@@ -225,18 +238,10 @@ if uploaded and st.button(t[7]):
                 st.error(f"Error: {e}")
 
 st.divider()
-with st.expander(t[17], expanded=True):
-    col_qr, col_info = st.columns([1, 2])
-    with col_qr:
-        st.image(
-            "https://vietqr.io",
-            width=180
-        )
-    with col_info:
-        st.markdown("""
-        **Cảm ơn bạn đã ủng hộ duy trì web miễn phí! / Thank you for your support!**
-        * **Ngân hàng (Bank):** Vietcombank (Joint Stock Commercial Bank for Foreign Trade of Vietnam)
-        * **Số tài khoản (Account Number):** `0481000870811`
-        * **Chủ tài khoản (Account Name):** `NGUYEN DUC THO`
-        * **Mã chuyển tiền quốc tế (SWIFT Code):** `BFTVVNVX`
-        """)
+with st.expander(t[17], expanded=False):
+    c_qr, c_txt = st.columns([1, 2.5])
+    c_qr.image(make_vcb_qr(), width=145)
+    c_txt.markdown("**Vietcombank** (`BFTVVNVX`) • STK: `0481000870811` • Chủ TK: `NGUYEN DUC THO`")
+
+
+
