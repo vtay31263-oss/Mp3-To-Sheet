@@ -2,3 +2,5 @@ streamlit
 librosa
 numpy
 matplotlib
+SpeechRecognition
+soundfile
