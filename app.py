@@ -53,7 +53,6 @@ v_lang = r2c1.selectbox(t[4], keys, index=keys.index(lang), format_func=lambda k
 target_key = r2c2.selectbox(t[5], list(KEY_OPTIONS.keys()), format_func=lambda k: KEY_OPTIONS[k][0])
 
 uploaded = st.file_uploader(t[6], type=("mp3", "wav"))
-
 def detect_root_and_fifths(notes):
     pcs = tuple(m % 12 for m in notes)
     root_pc = max(set(pcs), key=pcs.count)
@@ -78,6 +77,7 @@ def midi_to_xml_pitch(m, fifths, min_m, max_m):
         steps = ("C", "C", "D", "D", "E", "F", "F", "G", "G", "A", "A", "B")
         alters = (0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0)
     return steps[pc], alters[pc], octave
+
 def build_musicxml(notes_dur, words, title, fifths, shift, inst_id):
     inst_name, min_m, max_m, inst_shift = INSTRUMENTS[inst_id]
     clean_inst = inst_name.split(" ", 1)[1]
@@ -128,7 +128,6 @@ def build_musicxml(notes_dur, words, title, fifths, shift, inst_id):
         xml.append('</measure>')
     xml.append('</part></score-partwise>')
     return "\n".join(xml)
-
 if uploaded and st.button(t[7]):
     with st.spinner(t[8]):
         with tempfile.TemporaryDirectory() as tmp:
@@ -157,15 +156,15 @@ if uploaded and st.button(t[7]):
                     cw = []
                     if inst_key != "drums":
                         try:
-                                              svg_p1 = tk.renderToSVG(1)
-                    png_bytes = cairosvg.svg2png(bytestring=svg_p1.encode("utf-8"), output_width=1400)
-                    st.image(png_bytes, caption=t[12], use_container_width=True)
-
-                    # Xuất trọn vẹn tất cả các trang bản nhạc ra file PDF
-                    num_pages = tk.getPageCount()
-                    all_svgs = "".join([tk.renderToSVG(p_i) for p_i in range(1, num_pages + 1)])
-                    pdf_bytes = cairosvg.svg2pdf(bytestring=all_svgs.encode("utf-8"), output_width=1400)
-
+                            wp = os.path.join(tmp, f"c_{ci}.wav")
+                            sf.write(wp, y, 16000)
+                            with sr.AudioFile(wp) as src:
+                                txt = rec.recognize_google(rec.record(src), language=LANGS[v_lang][1])
+                                cw = txt.split()
+                                raw_lyr.append(txt)
+                        except Exception:
+                            pass
+                    for ni in range(len(cn)):
                         al_words.append(cw[ni] if ni < len(cw) else "")
                     all_notes_dur.extend(cn)
                     del y, f0, vcd, mids
@@ -203,10 +202,12 @@ if uploaded and st.button(t[7]):
                     tk.loadData(xml_str)
 
                     svg_p1 = tk.renderToSVG(1)
-                    png_bytes = cairosvg.svg2png(bytestring=svg_p1.encode("utf-8"))
+                    png_bytes = cairosvg.svg2png(bytestring=svg_p1.encode("utf-8"), output_width=1400)
                     st.image(png_bytes, caption=t[12], use_container_width=True)
 
-                    pdf_bytes = cairosvg.svg2pdf(bytestring=svg_p1.encode("utf-8"))
+                    num_pages = tk.getPageCount()
+                    all_svgs = "".join([tk.renderToSVG(p_i) for p_i in range(1, num_pages + 1)])
+                    pdf_bytes = cairosvg.svg2pdf(bytestring=all_svgs.encode("utf-8"), output_width=1400)
                     b1, b2 = st.columns(2)
                     b1.download_button(t[13], png_bytes, f"{inst_key}_sheet_music.png", "image/png")
                     b2.download_button(t[14], pdf_bytes, f"{inst_key}_sheet_music.pdf", "application/pdf")
@@ -219,8 +220,7 @@ with st.expander(t[17], expanded=True):
     with col_qr:
         st.image(
             "https://vietqr.io",
-            caption="VietQR - Vietcombank (Napas 247)",
-            use_container_width=True
+            width=180
         )
     with col_info:
         st.markdown("""
