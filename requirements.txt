@@ -1,0 +1,3 @@
+streamlit
+basic-pitch
+music21
