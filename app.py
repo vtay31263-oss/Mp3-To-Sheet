@@ -54,7 +54,9 @@ def detect_key(notes):
         if cs >= 2:
             return "A / F♯m (3♯: F♯, C♯, G♯)" if gs >= 2 else "D / Bm (2♯: F♯, C♯)"
         return "G / Em (1♯: F♯)"
-    return "C / Am"def note_info(m, flat):
+    return "C / Am"def
+    
+    note_info(m, flat):
     octv, pc = (m // 12) - 1, m % 12
     ns = ("C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B") if flat else ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
     st_p = (0, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6) if flat else (0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6)
